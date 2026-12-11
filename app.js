@@ -143,7 +143,7 @@ UN={"SP500":"pont","Nasdaq":"pont","DXY":"pont","Arany":"$/uncia","WTI":"$/hord�
 function fp(v){return v>=1000?Math.round(v).toLocaleString("hu-HU"):v.toLocaleString("hu-HU",{minimumFractionDigits:2,maximumFractionDigits:2})}
 function setRef(k,v){v=parseFloat(String(v).replace(",","."));if(v>0){REF[k]=v;RN[k]="kézzel megadott"}else delete REF[k];render()}
 function chart(ttl,names,sel,fn,e,seed){
-var P=[12,24,14][TF],nm=names[sel],ref=REF[nm],W=420,H=200,L=ref?58:48,R=10,T=10,Bt=26,f=function(v){return ref?ref*(1+v/100):v},base=f(0),hi=base,lo=base,
+var P=[12,24,14][TF],nm=names[sel],au=REAL&&REAL.prices&&REAL.prices[nm],man=RN[nm]=="kézzel megadott",ref=man?REF[nm]:(au?au.p:REF[nm]),rsrc=man?"kézzel megadott":(au?"utolsó zárás, "+au.d+", automatikus":(RN[nm]||"")),W=420,H=200,L=ref?58:48,R=10,T=10,Bt=26,f=function(v){return ref?ref*(1+v/100):v},base=f(0),hi=base,lo=base,
 cs=cand(e,P,seed).map(function(c){return c.map(f)});
 cs.forEach(function(c){hi=Math.max(hi,c[1]);lo=Math.min(lo,c[2])});
 if(hi-lo<(ref?ref*.002:.2)){var pd=ref?ref*.001:.1;hi+=pd;lo-=pd}
@@ -156,7 +156,7 @@ if(Y(base)-Y(hi)>14)s+=yl(hi);if(Y(lo)-Y(base)>14)s+=yl(lo);
 cs.forEach(function(c,j){var x=L+st*(j+.5),col=c[3]>=c[0]?"var(--up)":"var(--dn)",bw=Math.max(st*.55,3),y1=Y(Math.max(c[0],c[3])),hh=Math.max(Math.abs(Y(c[0])-Y(c[3])),1);
 s+='<line x1="'+x+'" x2="'+x+'" y1="'+Y(c[1])+'" y2="'+Y(c[2])+'" style="stroke:'+col+'"/><rect x="'+(x-bw/2)+'" y="'+y1+'" width="'+bw+'" height="'+hh+'" style="fill:'+col+'"/>'});
 s+='<text x="'+L+'" y="'+(H-6)+'">esemény</text><text x="'+(W-R)+'" y="'+(H-6)+'" text-anchor="end">'+["+1 óra","+1 nap","+1 hét"][TF]+'</text></svg>';
-return s+'<p class="note">'+(ref?'Becsült árfolyam-menet: referenciaár ('+(RN[nm]||"kézzel megadott")+') és a becsült hatás alapján. Záró: '+fp(f(e))+' ('+pc(e)+').':'Ehhez nincs referenciaár: add meg fent, és árfolyamot mutat. Addig a százalékos mozgás látszik ('+pc(e)+').')+'</p>'}
+return s+'<p class="note">'+(ref?'Becsült árfolyam-menet: referenciaár ('+rsrc+') és a becsült hatás alapján. Záró: '+fp(f(e))+' ('+pc(e)+').':'Ehhez nincs referenciaár: add meg fent, és árfolyamot mutat. Addig a százalékos mozgás látszik ('+pc(e)+').')+'</p>'}
 function goDay(o){DAY=o;var d=ad(o);VM=new Date(d.getFullYear(),d.getMonth(),1);var ids=byDay(o);CUR=ids.length?ids[0]:-1;render()}
 function mv(k){VM=new Date(VM.getFullYear(),VM.getMonth()+k,1);render()}
 var EL={"CPI_HEADLINE":"CPI főindex","CPI_CORE":"CPI maginfláció","NFP":"NFP"},SCL={"neg":"Alacsonyabb a vártnál","in_line":"Várt körüli","pos":"Magasabb a vártnál"};

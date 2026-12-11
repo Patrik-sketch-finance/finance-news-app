@@ -35,6 +35,8 @@ ASSETS = {"SP500": "^GSPC", "Nasdaq": "^IXIC", "Arany": "GC=F",
 INTRADAY = {"SP500": "ES=F", "Nasdaq": "NQ=F", "Arany": "GC=F",
             "DXY": "DX-Y.NYB", "WTI": "CL=F", "BTC": "BTC-USD"}
 TFS = ["1d", "1w"]
+# az oldalon szereplő részvények (a grafikonok referenciaárához)
+STOCKS = ['AAPL', 'ALB', 'AMAT', 'AMD', 'AMZN', 'ANET', 'ASML', 'AVGO', 'BAC', 'C', 'CAT', 'CEG', 'COIN', 'CRM', 'CRWV', 'CVX', 'DAL', 'DE', 'EEM', 'ETN', 'F', 'GOOGL', 'GS', 'HD', 'HOOD', 'INTC', 'JPM', 'KO', 'LEN', 'LLY', 'MARA', 'META', 'MRK', 'MSFT', 'MSTR', 'MU', 'NEM', 'NOW', 'NVDA', 'O', 'ORCL', 'OXY', 'PFE', 'PLTR', 'QCOM', 'RIVN', 'SCHW', 'SMCI', 'SNOW', 'SWKS', 'TGT', 'TLT', 'TSLA', 'TSM', 'UNH', 'VLO', 'VRT', 'VST', 'WDC', 'WFC', 'WMT', 'XOM']
 
 
 # ---------- FRED ----------
@@ -117,6 +119,28 @@ def intraday_1h(ticker, d):
     h.index = h.index.tz_convert("America/New_York")
     pre, post = h[:ts], h[:ts + pd.Timedelta(hours=1)]
     return np.nan if pre.empty or post.empty else 100 * (post.iloc[-1] / pre.iloc[-1] - 1)
+
+
+def latest_prices(asset_series):
+    """Az eszközök utolsó ismert záróára (a napi adatsorból)."""
+    return {n: {"p": round(float(s.iloc[-1]), 2), "d": s.index[-1].strftime("%Y-%m-%d")}
+            for n, s in asset_series.items() if len(s)}
+
+
+def stock_prices(tickers):
+    """A részvények utolsó záróára. Ha a letöltés nem sikerül, üres eredményt ad, a futás nem áll le."""
+    out = {}
+    try:
+        import yfinance as yf
+        df = yf.download(list(tickers), period="10d", progress=False, auto_adjust=True)["Close"]
+        for t in tickers:
+            if t in df:
+                s = df[t].dropna()
+                if len(s):
+                    out[t] = {"p": round(float(s.iloc[-1]), 2), "d": pd.Timestamp(s.index[-1]).strftime("%Y-%m-%d")}
+    except Exception as e:
+        print("Figyelem: a részvényárak nem tölthetők le:", e)
+    return out
 
 
 # ---------- számítás ----------
@@ -214,7 +238,9 @@ def main():
     (out / "stats.json").write_text(json.dumps(summarize(ev, tfs), ensure_ascii=False, indent=2))
     # az oldalba tölthető, kompakt fájl: statisztika + az utolsó 12 esemény eseményenként
     pdata = {"generated": pd.Timestamp.now().strftime("%Y-%m-%d"), "demo": bool(a.demo),
-             "stats": summarize(ev, tfs), "events": {}}
+             "stats": summarize(ev, tfs), "events": {}, "prices": latest_prices(prices)}
+    if not a.demo:
+        pdata["prices"].update(stock_prices(STOCKS))
     for name, g in ev.groupby("event"):
         pdata["events"][name] = [{
             "d": r["date"].strftime("%Y-%m-%d"), "a": round(float(r["actual"]), 3),
