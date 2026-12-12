@@ -8,7 +8,9 @@ Az oldal egy ingyenes GitHub Pages weboldalként fut, az adatot (CPI/NFP histori
 | `index.html` | az oldal szerkezete | Claude-dal közösen, kézi feltöltéssel |
 | `style.css` | kinézet (színek, betűk, elrendezés) | Claude-dal közösen, kézi feltöltéssel |
 | `app.js` | működés, a (minta) hírek, a megjelenítés | Claude-dal közösen, kézi feltöltéssel |
-| `data/page_data.json` | valós historikus adat | **a GitHub magától, ezt ne töltsd fel kézzel** |
+| `data/page_data.json` | valós historikus adat és utolsó árak | **a GitHub magától, ezt ne töltsd fel kézzel** |
+| `data/news.json` | automatikusan gyűjtött hírek (14 nap) | **a GitHub magától, ezt ne töltsd fel kézzel** |
+| `news.py` | ingyenes RSS hírgyűjtő | ritkán |
 | `collect.py`, `requirements.txt` | adatgyűjtő szkript | ritkán |
 | `.github/workflows/deploy.yml` | az ütemezett frissítés és közzététel | ritkán |
 
@@ -21,7 +23,9 @@ Az oldal egy ingyenes GitHub Pages weboldalként fut, az adatot (CPI/NFP histori
 6. **Első futtatás.** **Actions** fül → bal oldalon **Deploy** → **Run workflow** → **Run workflow**. Az első futás 5–10 percig tart (a FRED lassan válaszol). Ha az első, automatikus (feltöltés utáni) futás piros lett, az normális, mert akkor még nem volt bekapcsolva a Pages. Zöld pipa után az oldal címe: `https://FELHASZNÁLÓNÉV.github.io/finance-news-app/` (a futás összefoglalójában és a Pages beállításnál is látszik).
 
 ## Hogyan frissül
-- **Adat:** hétköznap 21:30 UTC-kor (az amerikai zárás után) magától. Kézzel is indítható: Actions → Deploy → Run workflow.
+- **Historikus adat és árak:** hétköznap 21:30 UTC-kor (az amerikai zárás után) magától.
+- **Hírek:** óránként magától (hétvégén is).
+- Mindkettő kézzel is indítható: Actions → Deploy → Run workflow (ez egyszerre mindkettőt lefuttatja).
 - **Oldal (kód, kinézet):** ha módosítottunk valamit, a módosult fájlt töltsd fel: **Add file → Upload files**, húzd be a fájlt (azonos névvel felülírja), **Commit changes**. Az oldal kb. egy percen belül frissül.
 
 ## Hibaelhárítás
@@ -30,5 +34,17 @@ Az oldal egy ingyenes GitHub Pages weboldalként fut, az adatot (CPI/NFP histori
 - **Üres oldal vagy a „Valós adatok" panel szerint nincs adat:** még nem futott le sikeresen az adatfrissítés. Indítsd el kézzel (6. lépés).
 - **Az ütemezés leáll:** a GitHub 60 nap tárolói inaktivitás után kikapcsolhatja az ütemezett futást. A napi adatmentés ezt általában megelőzi, de ha mégis megtörténik, az Actions fülön újra bekapcsolható.
 
-## Mi nem automatikus (még)
-A hírlista (mai és holnapi hírek, összefoglalók) jelenleg kézzel írt, minta tartalom az `app.js`-ben. Az automatikus hírgyűjtés a következő fejlesztési fázis.
+## Hírek: hogyan működik az ingyenes gyűjtés
+- **Források (RSS):** Federal Reserve, BLS, EIA, SEC, CNBC, MarketWatch, Yahoo Finance, BBC, Al Jazeera, CoinDesk, Cointelegraph, TechCrunch és The Verge AI-rovata. A lista a `news.py` elején szerkeszthető. Ha egy csatorna megszűnik vagy átkerül, a szkript figyelmeztet, de a futás nem áll le.
+- **Besorolás:** kulcsszavak alapján (Makro, Vállalati, Geopolitika, Kripto, AI, Egyéb). Ami piaci szempontból nem releváns (sport, életmód), kimarad. Előfordulhat téves besorolás.
+- **Fontosság:** a forrás súlya és kulcsszavak (pl. kamatdöntés, CPI, szankció, gyorsjelentés) alapján, Alacsony / Közepes / Magas.
+- **Ismétlődések:** a hasonló címek közül a fontosabbat tartja meg. Egy nap egy csoportban legfeljebb 6 hír marad.
+- **Részvények:** a hírben említett cégek és az érintett ágazat alapján. Az irány és a mérték nincs becsülve.
+- **Nyelv:** a cím és a kivonat ingyenes gépi fordítással magyarra fordítódik (deep-translator). Ha a fordító nem érhető el, a hír angolul marad. A forráslink mindig az eredeti cikkre mutat.
+- **Archívum:** az utolsó 14 nap hírei a `data/news.json` fájlban vannak, a régebbiek havi fájlokba kerülnek (`data/archive/ÉÉÉÉ-HH.json`), és határidő nélkül megmaradnak. Az oldal a régebbi napokat a naptárban rájuk kattintva tölti be. A `data/days.json` a naptár jelöléseihez vezeti a napi összesítőt. A korábban lefordított szövegeket nem fordítja újra.
+- **Megtörtént esemény frissítése:** ha egy várt esemény (CPI, NFP, PPI, GDP, PCE, Fed-döntés) hivatalos adata megjelent, az előzetes hír frissül: megjelenik a „Megjelent" adat, és a hír alatt a tényleges piaci reakció (1 óra, eddig, 1 nap; 5 perces árakból, a megjelenés időpontjától). A reakció 26 óráig frissül, utána végleges. Az árfolyam-letöltés csak az utolsó 5 napra működik, ezért régebbi hírekhez nem készül utólag reakció.
+- **CPI és NFP hírek** a valós historikus reakciókhoz kötődnek (a hír alatt megjelenik a „Valós historikus reakciók" rész).
+
+## Mi nincs benne (még)
+- Hatásbecslés és gyertyagörbe az automatikus hírekhez, valamint a háromrészes (Mi történt / Miért fontos / Mire figyelj) elemzés. Ehhez AI-elemzés kell (Anthropic API-kulcs, használat alapú költség).
+- Mintahírek nincsenek: az oldal csak a valós, gyűjtött híreket mutatja. Ahol nincs hír, ott „Nincs jelentős hír" áll.

@@ -1,0 +1,434 @@
+#!/usr/bin/env python3
+"""
+Piaci hírek app – hírgyűjtő v0.1 (ingyenes RSS-források)
+
+Mit csinál:
+  1. Letölti a hivatalos és a nagy pénzügyi hírforrások RSS-csatornáit.
+  2. Kiszűri a piaci szempontból irreleváns híreket, és kulcsszavak alapján besorolja őket:
+     Makro, Vállalati, Geopolitika, Kripto, AI, Egyéb.
+  3. Pontozza a fontosságot (Alacsony / Közepes / Magas), kiszűri az ismétlődéseket.
+  4. Felismeri a hírben említett cégeket (tickerek), a CPI/NFP híreket a valós historikus adathoz köti.
+  5. Magyarra fordítja a címet és a kivonatot (ingyenes gépi fordítás, ha elérhető).
+  6. Ha egy várt esemény (CPI, NFP, Fed-döntés, PPI, GDP, PCE) hivatalos adata megjelent, az előzetes hírt frissíti:
+     hozzáteszi a megjelent adatot, és a hír megjelenése óta mért tényleges piaci reakciót (5 perces árakból).
+  7. A friss (alapból 14 napos) híreket a data/news.json tartalmazza, a régebbieket havi fájlokba archiválja
+     (data/archive/ÉÉÉÉ-HH.json), és vezeti a napi összesítőt (data/days.json) a naptár jelöléseihez.
+
+Nincs benne előzetes hatásbecslés és AI-elemzés: az a következő lépés (Anthropic API-kulccsal).
+
+Használat:
+  python news.py --out data/news.json
+  python news.py --out data/news.json --no-translate
+"""
+import argparse, hashlib, html, json, re, time
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+LOCAL = ZoneInfo("Europe/Budapest")
+UA = "FinanceNewsApp/1.0 (personal project)"
+
+# (név, URL, alaptípus, súly). Alaptípus None: csak akkor kerül be, ha a kulcsszavak besorolják.
+FEEDS = [
+    ("Federal Reserve", "https://www.federalreserve.gov/feeds/press_all.xml", "Makro", 2),
+    ("BLS", "https://www.bls.gov/feed/bls_latest.rss", "Makro", 2),
+    ("EIA – Today in Energy", "https://www.eia.gov/rss/todayinenergy.xml", "Egyéb", 1),
+    ("SEC", "https://www.sec.gov/news/pressreleases.rss", "Egyéb", 1),
+    ("CNBC – Top news", "https://www.cnbc.com/id/100003114/device/rss/rss.html", None, 1),
+    ("CNBC – Economy", "https://www.cnbc.com/id/20910258/device/rss/rss.html", "Makro", 1),
+    ("CNBC – Finance", "https://www.cnbc.com/id/10000664/device/rss/rss.html", None, 1),
+    ("CNBC – Technology", "https://www.cnbc.com/id/19854910/device/rss/rss.html", None, 1),
+    ("MarketWatch – Top stories", "https://feeds.content.dowjones.io/public/rss/mw_topstories", None, 1),
+    ("MarketWatch – MarketPulse", "https://feeds.content.dowjones.io/public/rss/mw_marketpulse", None, 1),
+    ("Yahoo Finance", "https://finance.yahoo.com/news/rssindex", None, 1),
+    ("BBC – Business", "http://feeds.bbci.co.uk/news/business/rss.xml", None, 1),
+    ("BBC – World", "http://feeds.bbci.co.uk/news/world/rss.xml", None, 1),
+    ("Al Jazeera", "https://www.aljazeera.com/xml/rss/all.xml", None, 1),
+    ("CoinDesk", "https://www.coindesk.com/arc/outboundfeeds/rss/", "Kripto", 1),
+    ("Cointelegraph", "https://cointelegraph.com/rss", "Kripto", 1),
+    ("TechCrunch – AI", "https://techcrunch.com/category/artificial-intelligence/feed/", "AI", 1),
+    ("The Verge – AI", "https://www.theverge.com/rss/ai-artificial-intelligence/index.xml", "AI", 1),
+]
+
+# besorolás: az első találó szabály nyer
+RULES = [
+    ("Kripto", re.compile(r"\b(bitcoin|btc|ethereum|ether|crypto\w*|stablecoins?|coinbase|spot etfs?)\b", re.I)),
+    ("AI", re.compile(r"\b(artificial intelligence|openai|anthropic|nvidia|semiconductors?|chipmakers?|"
+                      r"data cent(?:er|re)s?|gpus?|hbm|llms?|ai (?:chips?|stocks?|models?|spending|boom|bubble))\b", re.I)),
+    ("Geopolitika", re.compile(r"\b(war|sanctions?|iran\w*|russia\w*|ukrain\w*|hormuz|opec\+?|israel\w*|gaza|"
+                               r"ceasefire|missiles?|strait|oil prices?|crude|pipeline|embargo)\b", re.I)),
+    ("Makro", re.compile(r"\b(fed|fomc|federal reserve|inflation|cpi|ppi|pce|payrolls?|nonfarm|jobs report|"
+                         r"unemployment|jobless claims|gdp|treasury yields?|interest rates?|rate (?:hike|cut|decision)s?|"
+                         r"retail sales|consumer (?:price|confidence|sentiment)|recession|tariffs?)\b", re.I)),
+    ("Vállalati", re.compile(r"\b(earnings|quarterly results|guidance|acquisitions?|merger|ipo|buyback|"
+                             r"revenue|profit|shares (?:rose|fell|jump\w*|slump\w*|surge\w*|plung\w*)|"
+                             r"stock (?:jump\w*|slump\w*|plung\w*|surg\w*))\b", re.I)),
+]
+AI_UP = re.compile(r"\bAI\b")
+KEEP_BASE = {"Makro", "Kripto", "AI", "Egyéb"}
+
+HIGH_KW = re.compile(r"\b(rate decision|rate hike|rate cut|raises rates|cuts rates|fomc|cpi|payrolls|nonfarm|jobs report|"
+                     r"gdp|sanctions?|war|invasion|default|shutdown|bankrupt\w*|plung\w*|surg\w*|soar\w*|crash\w*|"
+                     r"record|halt\w*|tariffs?|earnings|guidance|etf)\b", re.I)
+TOP_KW = re.compile(r"\b(fomc|rate decision|cpi|consumer price index|producer price index|employment situation|nonfarm|payrolls|jobs report|gdp)\b", re.I)
+
+COMPANIES = {
+    "nvidia": "NVDA", "tesla": "TSLA", "apple": "AAPL", "microsoft": "MSFT", "amazon": "AMZN", "alphabet": "GOOGL",
+    "google": "GOOGL", "meta platforms": "META", "jpmorgan": "JPM", "bank of america": "BAC", "goldman sachs": "GS",
+    "citigroup": "C", "wells fargo": "WFC", "exxon": "XOM", "chevron": "CVX", "occidental": "OXY", "delta air": "DAL",
+    "coinbase": "COIN", "microstrategy": "MSTR", "marathon digital": "MARA", "robinhood": "HOOD", "micron": "MU",
+    "western digital": "WDC", "advanced micro devices": "AMD", "taiwan semiconductor": "TSM", "tsmc": "TSM",
+    "broadcom": "AVGO", "super micro": "SMCI", "intel": "INTC", "qualcomm": "QCOM", "oracle": "ORCL",
+    "palantir": "PLTR", "salesforce": "CRM", "servicenow": "NOW", "snowflake": "SNOW", "coreweave": "CRWV",
+    "pfizer": "PFE", "merck": "MRK", "eli lilly": "LLY", "unitedhealth": "UNH", "walmart": "WMT",
+    "caterpillar": "CAT", "deere": "DE", "coca-cola": "KO", "home depot": "HD", "lennar": "LEN", "schwab": "SCHW",
+    "rivian": "RIVN", "ford motor": "F", "albemarle": "ALB", "newmont": "NEM", "valero": "VLO", "vistra": "VST",
+    "constellation energy": "CEG", "vertiv": "VRT", "arista": "ANET", "asml": "ASML", "applied materials": "AMAT",
+    "skyworks": "SWKS", "spacex": None,
+}
+SECTORS = [  # (minta, tickerek, indoklás)
+    (re.compile(r"\b(oil|crude|opec|hormuz|pipeline)\b", re.I), ["XOM", "OXY", "CVX", "DAL"], "olajár-érzékeny"),
+    (re.compile(r"\b(bitcoin|crypto\w*|ethereum|stablecoins?)\b", re.I), ["COIN", "MSTR", "MARA", "HOOD"], "kriptokitettség"),
+    (re.compile(r"\b(chips?|semiconductors?|gpus?|ai)\b", re.I), ["NVDA", "AMD", "TSM", "AVGO"], "AI- és félvezetőlánc"),
+    (re.compile(r"\b(bank|banks|banking)\b", re.I), ["JPM", "BAC", "GS", "C"], "banki kitettség"),
+    (re.compile(r"\b(treasury yields?|rate (?:hike|cut)|fomc|fed)\b", re.I), ["JPM", "TLT", "LEN", "O"], "kamatérzékeny"),
+]
+
+
+def clean(t):
+    t = re.sub(r"<[^>]+>", " ", t or "")
+    return re.sub(r"\s+", " ", html.unescape(t)).strip()
+
+
+def shorten(t, n=420):
+    if len(t) <= n:
+        return t
+    cut = t[:n]
+    k = max(cut.rfind(". "), cut.rfind("! "), cut.rfind("? "))
+    return cut[:k + 1] if k > 150 else cut.rsplit(" ", 1)[0] + "…"
+
+
+def esc(t):
+    return html.escape(t, quote=False)
+
+
+def classify(text, base):
+    for name, rx in RULES:
+        if rx.search(text) or (name == "AI" and AI_UP.search(text)):
+            return name
+    return base if base in KEEP_BASE else None
+
+
+def score(text, weight):
+    s = weight + min(3, len(set(m.lower() for m in HIGH_KW.findall(text))))
+    return s + (2 if TOP_KW.search(text) else 0)
+
+
+def tickers(text, typ):
+    low = text.lower()
+    out = []
+    for name, tk in COMPANIES.items():
+        if tk and re.search(r"\b" + re.escape(name) + r"\b", low) and tk not in [t[0] for t in out]:
+            out.append([tk, None, "a hírben említett cég"])
+    for m in re.findall(r"\((?:NASDAQ|NYSE)[:\s]+([A-Z]{1,5})\)|\$([A-Z]{1,5})\b", text):
+        tk = m[0] or m[1]
+        if tk and tk not in [t[0] for t in out]:
+            out.append([tk, None, "a hírben említett cég"])
+    if len(out) < 3:
+        for rx, tks, why in SECTORS:
+            if rx.search(text):
+                for tk in tks:
+                    if tk not in [t[0] for t in out] and len(out) < 4:
+                        out.append([tk, None, "érintett ágazat: " + why])
+                break
+    return out[:4]
+
+
+EVENTS = [  # (kulcs, minta a címben)
+    ("FOMC", re.compile(r"\b(fomc|federal open market committee)\b|\bfed\b.*\b(rate (?:decision|hike|cut)s?|raises?|hikes?|cuts?|holds?)\b", re.I)),
+    ("CPI", re.compile(r"consumer price index|\bcpi\b", re.I)),
+    ("PPI", re.compile(r"producer price index|\bppi\b", re.I)),
+    ("NFP", re.compile(r"employment situation|nonfarm payrolls|jobs report", re.I)),
+    ("GDP", re.compile(r"gross domestic product|\bgdp\b", re.I)),
+    ("PCE", re.compile(r"personal consumption expenditures|\bpce\b", re.I)),
+]
+FOMC_RELEASE = re.compile(r"fomc statement", re.I)  # hivatalos csatornán csak ez számít Fed-döntés kiadásnak
+EVS = {"CPI": ["CPI_HEADLINE", "CPI_CORE"], "NFP": ["NFP"]}  # ezekhez van valós historikus statisztika
+
+
+def event_key(title, official):
+    for key, rx in EVENTS:
+        if rx.search(title):
+            if official and key == "FOMC" and not FOMC_RELEASE.search(title):
+                continue
+            return key
+    return None
+
+
+STOP = {"a", "an", "the", "as", "after", "is", "are", "of", "to", "in", "on", "for", "at", "by", "and", "with", "from", "its", "it"}
+
+
+def tokens(t):
+    return set(re.sub(r"[^a-z0-9 ]", "", t.lower()).split()) - STOP
+
+
+def build_items(feeds, now, hours=72):
+    import feedparser
+    cutoff = now - timedelta(hours=hours)
+    items = []
+    for name, url, base, w in feeds:
+        try:
+            d = feedparser.parse(url, agent=UA)
+        except Exception as e:
+            print(f"Figyelem: {name} nem tölthető le ({e})"); continue
+        if not d.entries:
+            print(f"Figyelem: {name}: nincs elem (elérhetetlen vagy üres csatorna)"); continue
+        for e in d.entries:
+            title, link = clean(e.get("title")), e.get("link") or ""
+            tm = e.get("published_parsed") or e.get("updated_parsed")
+            if not title or not link or not tm:
+                continue
+            dt = datetime(*tm[:6], tzinfo=timezone.utc)
+            if dt < cutoff:
+                continue
+            summ = clean(e.get("summary") or e.get("description"))
+            if summ.lower().startswith(title.lower()[:40]):
+                summ = ""
+            text = title + " " + summ
+            typ = classify(text, base)
+            if not typ:
+                continue
+            loc = dt.astimezone(LOCAL)
+            evk = event_key(title, w == 2)
+            items.append({
+                "id": hashlib.sha1(link.encode()).hexdigest()[:12], "ts": dt.isoformat(), "off": w == 2, "evk": evk,
+                "d": loc.strftime("%Y-%m-%d"), "time": loc.strftime("%H:%M"), "t": typ,
+                "score": score(text, w), "title": esc(title), "sum": esc(shorten(summ or title)),
+                "src": [link, name, "angol"], "st": tickers(text, typ), "tr": False,
+                "conf": "Automatikus besorolás (kulcsszavak)"})
+            if evk in EVS:
+                items[-1]["evs"] = EVS[evk]
+    return items
+
+
+def dedupe(items):
+    keep = []
+    for it in sorted(items, key=lambda x: -x["score"]):
+        tk = tokens(it["title"])
+        if any(k["d"] == it["d"] and tk and len(tk & tokens(k["title"])) / len(tk | tokens(k["title"])) >= 0.6 for k in keep):
+            continue
+        keep.append(it)
+    return keep
+
+
+def pick(items, per_type=6, per_day=30):
+    out, cnt = [], {}
+    for it in sorted(items, key=lambda x: (-x["score"], x["time"])):
+        k, dk = (it["d"], it["t"]), it["d"]
+        if cnt.get(k, 0) >= per_type or cnt.get(dk, 0) >= per_day:
+            continue
+        cnt[k] = cnt.get(k, 0) + 1; cnt[dk] = cnt.get(dk, 0) + 1
+        out.append(it)
+    return out
+
+
+def rank(items):
+    for it in items:
+        it["rk"] = 3 if it["score"] >= 5 else 2 if it["score"] >= 3 else 1
+    return items
+
+
+def make_translator():
+    from deep_translator import GoogleTranslator
+    g = GoogleTranslator(source="en", target="hu")
+    return lambda t: g.translate(t)
+
+
+def translate_items(items, tr, limit=60):
+    fails = 0
+    for it in sorted([i for i in items if not i["tr"]], key=lambda x: -x["score"])[:limit]:
+        try:
+            ot = it["title"]
+            it["title"], it["sum"] = esc(tr(html.unescape(it["title"]))), esc(tr(html.unescape(it["sum"])))
+            it["ot"], it["tr"], fails = ot, True, 0
+            time.sleep(0.2)
+        except Exception as e:
+            fails += 1
+            if fails >= 5:
+                print("Figyelem: a fordítás leállt (5 egymást követő hiba), a többi hír angol marad:", e)
+                break
+    return items
+
+
+def merge(old, new):
+    byid = {i["id"]: i for i in old}
+    for i in new:
+        if i["id"] not in byid:
+            byid[i["id"]] = i
+    # a már meglévő elemek (fordítás, frissítés, reakció) változatlanok maradnak
+    return sorted(byid.values(), key=lambda x: (x["d"], x["time"]))
+
+
+def iso(t):
+    return datetime.fromisoformat(t)
+
+
+def link_releases(items, max_gap_days=7):
+    """Ha egy esemény hivatalos adata megjelent, a korábbi (előzetes) hírt frissíti vele, a hivatalos tételt elrejti."""
+    rels = {}
+    for it in items:
+        if it.get("off") and it.get("evk"):
+            rels.setdefault(it["evk"], []).append(it)
+    for key, rl in rels.items():
+        for r in sorted(rl, key=lambda x: x["ts"]):
+            pre = [p for p in items if p.get("evk") == key and not p.get("off") and not p.get("hid") and not p.get("upd")
+                   and p["ts"] < r["ts"] and iso(r["ts"]) - iso(p["ts"]) <= timedelta(days=max_gap_days)]
+            if not pre:
+                continue
+            if r.get("mi"):  # ehhez a kiadáshoz már van frissített hír, az újabb előzetesek elavultak
+                for p in pre:
+                    p["hid"] = True
+                continue
+            main_p = max(pre, key=lambda x: x["score"])
+            for p in pre:
+                if p is not main_p:
+                    p["hid"] = True
+            main_p["upd"] = {"d": r["d"], "time": r["time"], "ts": r["ts"], "title": r["title"], "sum": r["sum"], "src": r["src"]}
+            main_p.update({"d": r["d"], "time": r["time"], "rk": max(main_p["rk"], r["rk"]), "score": max(main_p["score"], r["score"])})
+            if not main_p["title"].startswith("Megjelent: "):
+                main_p["title"] = "Megjelent: " + r["title"]
+            r["hid"], r["mi"] = True, main_p["id"]
+    return items
+
+
+ASSET_TK = {"SP500": "ES=F", "Nasdaq": "NQ=F", "Arany": "GC=F", "DXY": "DX-Y.NYB", "WTI": "CL=F", "BTC": "BTC-USD"}
+
+
+def download_intraday(tickers):
+    """5 perces árak az utolsó 5 napra (a yfinance csak ennyit ad ilyen felbontásban), előpiaci árakkal."""
+    import pandas as pd
+    import yfinance as yf
+    tk = sorted(tickers)
+    df = yf.download(tk, period="5d", interval="5m", progress=False, auto_adjust=True, prepost=True)["Close"]
+    if isinstance(df, pd.Series):
+        df = df.to_frame(tk[0])
+    df.index = pd.to_datetime(df.index, utc=True)
+    return df
+
+
+def price_at(s, t, max_gap_h=72):
+    s = s.dropna()
+    s = s[s.index <= t]
+    if s.empty or t - s.index[-1].to_pydatetime() > timedelta(hours=max_gap_h):
+        return None, None
+    return float(s.iloc[-1]), s.index[-1]
+
+
+def compute_rx(df, it, now):
+    t0 = iso(it["upd"]["ts"] if it.get("upd") else it["ts"])
+    el = now - t0
+    out = {"a": {}, "s": {}}
+    cols = dict(ASSET_TK)
+    cols.update({s[0]: s[0] for s in it.get("st", [])})
+    for name, tk in cols.items():
+        if tk not in df:
+            continue
+        s = df[tk]
+        p0, i0 = price_at(s, t0)
+        if p0 is None:
+            continue
+        res = {}
+        for key, when, need in (("h1", t0 + timedelta(hours=1), timedelta(hours=1)), ("now", now, timedelta(0)),
+                                ("d1", t0 + timedelta(hours=24), timedelta(hours=24))):
+            p, i = price_at(s, when) if el >= need else (None, None)
+            res[key] = None if p is None or i == i0 else round(100 * (p / p0 - 1), 2)
+        if any(v is not None for v in res.values()):
+            out["a" if name in ASSET_TK else "s"][name] = res
+    if not out["a"] and not out["s"]:
+        return None
+    out.update({"asof": now.astimezone(LOCAL).strftime("%m-%d %H:%M"), "final": el >= timedelta(hours=26)})
+    return out
+
+
+def add_rx(items, now, download=download_intraday, limit=30):
+    need = []
+    for it in items:
+        if it.get("hid") or it["rk"] < 2 or (it.get("rx") or {}).get("final"):
+            continue
+        t0 = iso(it["upd"]["ts"] if it.get("upd") else it["ts"])
+        if timedelta(0) <= now - t0 < timedelta(days=4):
+            need.append(it)
+    need = sorted(need, key=lambda x: -x["score"])[:limit]
+    if not need:
+        return items
+    tk = set(ASSET_TK.values()) | {s[0] for it in need for s in it.get("st", [])}
+    try:
+        df = download(tk)
+    except Exception as e:
+        print("Figyelem: az árak nem tölthetők le, a piaci reakció most kimarad:", e)
+        return items
+    for it in need:
+        rx = compute_rx(df, it, now)
+        if rx:
+            it["rx"] = rx
+    return items
+
+
+def archive_older(items, base_dir):
+    """A friss ablakból kikerült híreket havi fájlokba menti (azonosító szerint, felülírva)."""
+    by_month = {}
+    for it in items:
+        by_month.setdefault(it["d"][:7], []).append(it)
+    for ym, lst in by_month.items():
+        p = base_dir / f"{ym}.json"
+        cur = {i["id"]: i for i in (json.loads(p.read_text(encoding="utf-8")).get("items", []) if p.exists() else [])}
+        cur.update({i["id"]: i for i in lst})
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(json.dumps({"items": sorted(cur.values(), key=lambda x: (x["d"], x["time"]))},
+                                ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+
+
+def update_days(items, path):
+    """Napi összesítő: dátum → a legfontosabb hír fontossága (a naptár jelöléséhez)."""
+    days = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    for it in items:
+        if not it.get("hid"):
+            days[it["d"]] = max(days.get(it["d"], 0), it["rk"])
+    path.write_text(json.dumps(dict(sorted(days.items())), separators=(",", ":")), encoding="utf-8")
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--out", default="data/news.json")
+    ap.add_argument("--hours", type=int, default=72)
+    ap.add_argument("--no-translate", action="store_true")
+    ap.add_argument("--no-reaction", action="store_true", help="a tényleges piaci reakció mérésének kihagyása")
+    ap.add_argument("--recent-days", type=int, default=14, help="ennyi napnyi hír marad a news.json fájlban")
+    a = ap.parse_args()
+    now = datetime.now(timezone.utc)
+    out = Path(a.out); out.parent.mkdir(parents=True, exist_ok=True)
+    old = json.loads(out.read_text(encoding="utf-8")).get("items", []) if out.exists() else []
+    new = rank(pick(dedupe(build_items(FEEDS, now, a.hours))))
+    known = {i["id"] for i in old}
+    fresh = [i for i in new if i["id"] not in known]
+    if not a.no_translate and fresh:
+        try:
+            translate_items(fresh, make_translator())
+        except Exception as e:
+            print("Figyelem: a fordító nem érhető el, a hírek angolul maradnak:", e)
+    items = link_releases(merge(old, new))
+    if not a.no_reaction:
+        add_rx(items, now)
+    cut = (now.astimezone(LOCAL) - timedelta(days=a.recent_days)).strftime("%Y-%m-%d")
+    recent, older = [i for i in items if i["d"] >= cut], [i for i in items if i["d"] < cut]
+    if older:
+        archive_older(older, out.parent / "archive")
+    update_days(items, out.parent / "days.json")
+    out.write_text(json.dumps({"generated": now.astimezone(LOCAL).strftime("%Y-%m-%d %H:%M"), "items": recent},
+                              ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    vis = [i for i in recent if not i.get("hid")]
+    print(f"{len(new)} friss hír ({len(fresh)} új), {len(vis)} látható a friss ablakban, {len(older)} került archívumba → {out}")
+
+
+if __name__ == "__main__":
+    main()
