@@ -168,6 +168,45 @@ def event_key(title, official):
 STOP = {"a", "an", "the", "as", "after", "is", "are", "of", "to", "in", "on", "for", "at", "by", "and", "with", "from", "its", "it"}
 
 
+META_A = re.compile(r'''<meta[^>]+(?:property|name)=["'](?:og:description|twitter:description|description)["'][^>]*content=["']([^"']+)["']''', re.I)
+META_B = re.compile(r'''<meta[^>]+content=["']([^"']+)["'][^>]*(?:property|name)=["'](?:og:description|twitter:description|description)["']''', re.I)
+
+
+def page_description(url, timeout=8):
+    """A cikk oldalának rövid leírása (og:description), ha az RSS nem adott kivonatot."""
+    import requests
+    try:
+        r = requests.get(url, timeout=timeout, headers={"User-Agent": "Mozilla/5.0 (compatible; FinanceNewsApp/1.0)"})
+        if r.status_code != 200:
+            return ""
+        head = r.text[:200000]
+    except Exception:
+        return ""
+    for rx in (META_A, META_B):
+        m = rx.search(head)
+        if m:
+            return clean(m.group(1))
+    return ""
+
+
+def enrich_summaries(items, limit=25, fetch=page_description):
+    """Azoknál a híreknél, ahol a kivonat megegyezik a címmel, egyszer megpróbálja a cikk oldaláról kiolvasni a leírást."""
+    n = 0
+    for it in sorted(items, key=lambda x: -x["score"]):
+        if n >= limit:
+            break
+        if it.get("hid") or it.get("sf") or it["sum"] != it["title"]:
+            continue
+        n += 1
+        it["sf"] = 1
+        d = fetch(it["src"][0])
+        if len(d) > 40 and d.lower()[:40] != html.unescape(it["title"]).lower()[:40]:
+            it["sum"] = esc(shorten(d))
+            if it["tr"]:
+                it["snt"] = True  # a cím már magyar, csak a kivonatot kell lefordítani
+    return items
+
+
 def tokens(t):
     return set(re.sub(r"[^a-z0-9 ]", "", t.lower()).split()) - STOP
 
@@ -238,25 +277,50 @@ def rank(items):
     return items
 
 
-def make_translator():
-    from deep_translator import GoogleTranslator
-    g = GoogleTranslator(source="en", target="hu")
-    return lambda t: g.translate(t)
+def make_translator(g=None, m=None):
+    """Google (ingyenes, nem hivatalos) először, hiba esetén MyMemory (ingyenes, napi korláttal)."""
+    if g is None:
+        from deep_translator import GoogleTranslator, MyMemoryTranslator
+        g, m = GoogleTranslator(source="en", target="hu"), MyMemoryTranslator(source="en-US", target="hu-HU")
+
+    def tr(t):
+        try:
+            out = g.translate(t)
+            if out:
+                return out
+            raise RuntimeError("üres válasz")
+        except Exception as e1:
+            try:
+                out = m.translate(t[:480]) if m else None
+                if out:
+                    return out
+                raise RuntimeError("üres válasz")
+            except Exception as e2:
+                raise RuntimeError(f"Google: {e1}; MyMemory: {e2}")
+    return tr
 
 
 def translate_items(items, tr, limit=60):
-    fails = 0
-    for it in sorted([i for i in items if not i["tr"]], key=lambda x: -x["score"])[:limit]:
+    """A le nem fordított híreket (és a később pótolt kivonatokat) fordítja; minden futásnál újrapróbálja a kimaradtakat."""
+    fails, done = 0, 0
+    todo = [i for i in items if not i.get("hid") and (not i["tr"] or i.get("snt"))]
+    for it in sorted(todo, key=lambda x: -x["score"])[:limit]:
         try:
-            ot = it["title"]
-            it["title"], it["sum"] = esc(tr(html.unescape(it["title"]))), esc(tr(html.unescape(it["sum"])))
-            it["ot"], it["tr"], fails = ot, True, 0
+            if it["tr"]:
+                it["sum"] = esc(tr(html.unescape(it["sum"])))
+            else:
+                ot = it["title"]
+                it["title"], it["sum"] = esc(tr(html.unescape(it["title"]))), esc(tr(html.unescape(it["sum"])))
+                it["ot"], it["tr"] = ot, True
+            it.pop("snt", None)
+            fails, done = 0, done + 1
             time.sleep(0.2)
         except Exception as e:
             fails += 1
-            if fails >= 5:
-                print("Figyelem: a fordítás leállt (5 egymást követő hiba), a többi hír angol marad:", e)
+            if fails >= 3:
+                print("Figyelem: a fordítás leállt (3 egymást követő hiba), a többi hír angol marad:", e)
                 break
+    print(f"Fordítás: {done} hír lefordítva, {len([i for i in todo if not i['tr']]) } még angol.")
     return items
 
 
@@ -275,6 +339,14 @@ def iso(t):
 
 def link_releases(items, max_gap_days=7):
     """Ha egy esemény hivatalos adata megjelent, a korábbi (előzetes) hírt frissíti vele, a hivatalos tételt elrejti."""
+    by = {i["id"]: i for i in items}
+    for p in items:  # a későbbi fordítás/frissítés átvezetése a már összefűzött hírekbe
+        u = p.get("upd")
+        if u and u.get("rid") in by:
+            r = by[u["rid"]]
+            u.update({"title": r["title"], "sum": r["sum"]})
+            if p["title"].startswith("Megjelent: "):
+                p["title"] = "Megjelent: " + r["title"]
     rels = {}
     for it in items:
         if it.get("off") and it.get("evk"):
@@ -293,7 +365,7 @@ def link_releases(items, max_gap_days=7):
             for p in pre:
                 if p is not main_p:
                     p["hid"] = True
-            main_p["upd"] = {"d": r["d"], "time": r["time"], "ts": r["ts"], "title": r["title"], "sum": r["sum"], "src": r["src"]}
+            main_p["upd"] = {"rid": r["id"], "d": r["d"], "time": r["time"], "ts": r["ts"], "title": r["title"], "sum": r["sum"], "src": r["src"]}
             main_p.update({"d": r["d"], "time": r["time"], "rk": max(main_p["rk"], r["rk"]), "score": max(main_p["score"], r["score"])})
             if not main_p["title"].startswith("Megjelent: "):
                 main_p["title"] = "Megjelent: " + r["title"]
@@ -324,12 +396,30 @@ def price_at(s, t, max_gap_h=72):
     return float(s.iloc[-1]), s.index[-1]
 
 
+def candles(s, t0, now, pre_h=2, target=24):
+    """A hír körüli 5 perces árakból gyertyák: [nyitó, max, min, záró]; a hír előtti 2 órától legfeljebb a hír utáni 24 óráig."""
+    import math
+    start, end = t0 - timedelta(hours=pre_h), min(now, t0 + timedelta(hours=24))
+    w = s.dropna()
+    w = w[(w.index >= start) & (w.index <= end)]
+    if len(w) < 3:
+        return None
+    bar = max(5, int(math.ceil((end - start).total_seconds() / 60 / target / 5) * 5))
+    rs = w.resample(f"{bar}min").agg(["first", "max", "min", "last"]).dropna()
+    if len(rs) < 2:
+        return None
+    k = [[round(float(r["first"]), 2), round(float(r["max"]), 2), round(float(r["min"]), 2), round(float(r["last"]), 2)]
+         for _, r in rs.iterrows()]
+    i = int(sum(1 for t in rs.index if t.to_pydatetime() < t0))
+    return {"i": i, "k": k, "bar": bar}
+
+
 def compute_rx(df, it, now):
     t0 = iso(it["upd"]["ts"] if it.get("upd") else it["ts"])
     el = now - t0
-    out = {"a": {}, "s": {}}
+    out = {"a": {}, "s": {}, "c": {}}
     cols = dict(ASSET_TK)
-    cols.update({s[0]: s[0] for s in it.get("st", [])})
+    cols.update({s[0]: s[0] for s in it.get("st", [])[:3]})
     for name, tk in cols.items():
         if tk not in df:
             continue
@@ -344,6 +434,10 @@ def compute_rx(df, it, now):
             res[key] = None if p is None or i == i0 else round(100 * (p / p0 - 1), 2)
         if any(v is not None for v in res.values()):
             out["a" if name in ASSET_TK else "s"][name] = res
+            c = candles(s, t0, now) if it["rk"] >= 3 or it.get("upd") else None
+            if c:
+                c["p0"] = round(p0, 2)
+                out["c"][name] = c
     if not out["a"] and not out["s"]:
         return None
     out.update({"asof": now.astimezone(LOCAL).strftime("%m-%d %H:%M"), "final": el >= timedelta(hours=26)})
@@ -411,12 +505,14 @@ def main():
     new = rank(pick(dedupe(build_items(FEEDS, now, a.hours))))
     known = {i["id"] for i in old}
     fresh = [i for i in new if i["id"] not in known]
-    if not a.no_translate and fresh:
+    items = merge(old, new)
+    enrich_summaries(items)
+    if not a.no_translate:
         try:
-            translate_items(fresh, make_translator())
+            translate_items(items, make_translator())
         except Exception as e:
             print("Figyelem: a fordító nem érhető el, a hírek angolul maradnak:", e)
-    items = link_releases(merge(old, new))
+    items = link_releases(items)
     if not a.no_reaction:
         add_rx(items, now)
     cut = (now.astimezone(LOCAL) - timedelta(days=a.recent_days)).strftime("%Y-%m-%d")

@@ -71,13 +71,30 @@ var h='<h3>Tényleges piaci reakció a hír megjelenése óta</h3><div class="tw
 A.forEach(function(a){if(r.a&&r.a[a])h+=rxRow(a,r.a[a])});
 Object.keys(r.s||{}).forEach(function(t){h+=rxRow(t,r.s[t])});
 return h+'</table></div><p class="note">Mérés: '+r.asof+(r.final?' (végleges)':' (még frissül)')+'. 5 perces határidős és tőzsdei árakból számolva a '+(n.upd?'megjelent adat':'hír')+' időpontjától. Nem biztos, hogy a mozgást kizárólag ez a hír okozta. Zárt piacnál az érték üres (–).</p>'}
+var RCK="";
+function setRC(k){RCK=k;render()}
+function realChart(n){var cs=n.rx&&n.rx.c;if(!cs)return"";var keys=Object.keys(cs);if(!keys.length)return"";
+if(!cs[RCK])RCK=keys[0];
+var d=cs[RCK],K=d.k,P=K.length,W=420,H=200,L=58,R=10,T=10,Bt=26,hi=d.p0,lo=d.p0;
+K.forEach(function(q){hi=Math.max(hi,q[1]);lo=Math.min(lo,q[2])});
+if(hi-lo<d.p0*.001){var pd=d.p0*.0005;hi+=pd;lo-=pd}
+var st=(W-L-R)/P,Y=function(v){return T+(H-T-Bt)*(hi-v)/(hi-lo)},yl=function(v){return '<text x="'+(L-6)+'" y="'+(Y(v)+4)+'" text-anchor="end">'+fp(v)+'</text>'},ex=L+st*d.i;
+var h='<h3>Valós árfolyam a hír körül</h3><div class="chips" role="group">'+keys.map(function(k){return '<button class="ch" aria-pressed="'+(k==RCK)+'" onclick="setRC(\''+k+'\')">'+k+'</button>'}).join("")+'</div>';
+h+='<svg viewBox="0 0 '+W+' '+H+'" width="100%" role="img" aria-label="'+RCK+' japángyertya grafikon a hír körül">';
+h+='<line x1="'+L+'" x2="'+(W-R)+'" y1="'+Y(d.p0)+'" y2="'+Y(d.p0)+'" style="stroke:var(--mu)" stroke-dasharray="3 3"/>'+yl(d.p0);
+if(Y(d.p0)-Y(hi)>14)h+=yl(hi);if(Y(lo)-Y(d.p0)>14)h+=yl(lo);
+h+='<line x1="'+ex+'" x2="'+ex+'" y1="'+T+'" y2="'+(H-Bt)+'" style="stroke:var(--ac)" stroke-dasharray="2 3"/>';
+K.forEach(function(q,i){var x=L+st*(i+.5),col=q[3]>=q[0]?"var(--up)":"var(--dn)",bw=Math.max(st*.55,3),y1=Y(Math.max(q[0],q[3])),hh=Math.max(Math.abs(Y(q[0])-Y(q[3])),1);
+h+='<line x1="'+x+'" x2="'+x+'" y1="'+Y(q[1])+'" y2="'+Y(q[2])+'" style="stroke:'+col+'"/><rect x="'+(x-bw/2)+'" y="'+y1+'" width="'+bw+'" height="'+hh+'" style="fill:'+col+'"/>'});
+h+='<text x="'+L+'" y="'+(H-6)+'">−2 óra</text><text x="'+ex+'" y="'+(H-6)+'" text-anchor="middle">hír</text><text x="'+(W-R)+'" y="'+(H-6)+'" text-anchor="end">'+(n.rx.final?'+24 óra':'most')+'</text></svg>';
+return h+'<p class="note">Valós 5 perces árakból készült, '+d.bar+' perces gyertyák. A kék függőleges vonal a hír (vagy a megjelent adat) időpontja, a szaggatott vízszintes vonal az akkori ár. A zárt piaci időszakok kimaradnak.</p>'}
 function lnk(s){return '<a href="'+s[0]+'" target="_blank" rel="noopener noreferrer">'+s[1]+' ↗</a>'}
 function plainDetail(n){
 var h='<span class="tag">'+n.t+' · '+(rl(n.d)?rl(n.d)+' · ':'')+dt(n.d,1)+' · '+n.time+'</span> '+rb(n.rk)+'<h2>'+n.title+'</h2>';
 if(n.upd){h+='<p><b>Előzetes várakozás:</b> '+n.sum+'</p><p><b>Megjelent ('+n.upd.d+' '+n.upd.time+'):</b> '+n.upd.sum+'</p><p class="src">Előzetes forrás: '+lnk(n.src)+' · Megjelent adat: '+lnk(n.upd.src)+' <span>('+n.src[2]+' nyelvű)</span></p>'}
-else h+=sm(n.sum)+'<p class="src">Forrás: '+lnk(n.src)+' <span>('+n.src[2]+' nyelvű)</span></p>';
+else h+=(n.sum==n.title?'<p class="note">A forrás ehhez a hírhez nem adott leírást.</p>':sm(n.sum))+'<p class="src">Forrás: '+lnk(n.src)+' <span>('+n.src[2]+' nyelvű)</span></p>';
 if(n.tr)h+='<p class="note">Automatikus gépi fordítás'+(n.ot?' (eredeti cím: '+n.ot+')':'')+'. A pontos tartalomért kattints a forrásra.</p>';
-h+=rxBox(n);
+h+=rxBox(n);h+=realChart(n);
 if(n.st&&n.st.length){h+='<h3>Érintett részvények</h3><div class="chips">'+n.st.map(function(s){return '<span class="ch" title="'+s[2]+'">'+s[0]+'</span>'}).join("")+'</div><p class="note">A lista a hírben említett cégek és az érintett ágazat alapján készült.</p>'}
 h+='<p class="note">Előzetes hatásbecslés ehhez a hírhez még nincs'+(n.rx?', a mért mozgás fent látható':'')+'. AI-elemzés bekapcsolásával becslés is készíthető.</p>';
 if(n.evs)h+='<div class="seg" role="group" aria-label="Időablak">'+TN.map(function(x,k){return '<button aria-pressed="'+(k==TF)+'" onclick="setTF('+k+')">'+x+'</button>'}).join("")+'</div>'+realBox(n);
