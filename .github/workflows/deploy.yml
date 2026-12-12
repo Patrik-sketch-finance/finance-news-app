@@ -4,7 +4,8 @@ on:
   push:
     branches: [main]
   schedule:
-    - cron: "30 21 * * 1-5"   # hétköznap 21:30 UTC, az amerikai zárás után
+    - cron: "30 21 * * 1-5"   # historikus adat és árak: hétköznap 21:30 UTC, az amerikai zárás után
+    - cron: "15 * * * *"      # hírek: óránként
   workflow_dispatch:           # kézi indítás az Actions fülről
 
 permissions:
@@ -45,20 +46,24 @@ jobs:
         if: github.event_name != 'push'
         run: pip install -r requirements.txt
 
-      - name: Adatok gyűjtése
-        if: github.event_name != 'push'
+      - name: Adatok gyűjtése (historikus reakciók, árak)
+        if: github.event_name == 'workflow_dispatch' || github.event.schedule == '30 21 * * 1-5'
         env:
           FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
         run: python collect.py --start 2015-01-01 --out build
 
-      - name: Adatfájl mentése a tárolóba
+      - name: Hírek gyűjtése (ingyenes RSS)
+        if: github.event_name == 'workflow_dispatch' || github.event.schedule == '15 * * * *'
+        run: python news.py --out data/news.json
+
+      - name: Adatfájlok mentése a tárolóba
         if: github.event_name != 'push'
         run: |
           mkdir -p data
-          cp build/page_data.json data/page_data.json
+          [ -f build/page_data.json ] && cp build/page_data.json data/page_data.json || true
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/page_data.json
+          git add data
           git diff --cached --quiet || git commit -m "Adatok frissítése $(date -u +%F)"
           git push
 
