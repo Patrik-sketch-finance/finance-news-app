@@ -168,42 +168,73 @@ def event_key(title, official):
 STOP = {"a", "an", "the", "as", "after", "is", "are", "of", "to", "in", "on", "for", "at", "by", "and", "with", "from", "its", "it"}
 
 
-META_A = re.compile(r'''<meta[^>]+(?:property|name)=["'](?:og:description|twitter:description|description)["'][^>]*content=["']([^"']+)["']''', re.I)
-META_B = re.compile(r'''<meta[^>]+content=["']([^"']+)["'][^>]*(?:property|name)=["'](?:og:description|twitter:description|description)["']''', re.I)
+META_A = re.compile(r"""<meta[^>]+(?:property|name)=["'](?:og:description|twitter:description|description)["'][^>]*content=["']([^"']+)["']""", re.I)
+META_B = re.compile(r"""<meta[^>]+content=["']([^"']+)["'][^>]*(?:property|name)=["'](?:og:description|twitter:description|description)["']""", re.I)
+PUB_A = re.compile(r"""<meta[^>]+(?:property|name|itemprop)=["'](?:article:published_time|pubdate|publish-date|datePublished|og:published_time)["'][^>]*content=["']([^"']+)["']""", re.I)
+PUB_B = re.compile(r"""<meta[^>]+content=["']([^"']+)["'][^>]*(?:property|name|itemprop)=["'](?:article:published_time|pubdate|publish-date|datePublished|og:published_time)["']""", re.I)
+PUB_LD = re.compile(r'"datePublished"\s*:\s*"([^"]+)"')
 
 
-def page_description(url, timeout=8):
-    """A cikk oldalának rövid leírása (og:description), ha az RSS nem adott kivonatot."""
+def parse_dt(v):
+    """ISO időbélyeg → UTC dátum. Időzóna nélküli értéket nem fogad el (nem tudni, melyik zóna)."""
+    try:
+        d = datetime.fromisoformat(v.strip().replace("Z", "+00:00"))
+    except Exception:
+        return None
+    return d.astimezone(timezone.utc) if d.tzinfo else None
+
+
+def page_info(url, timeout=8):
+    """A cikk oldalából: rövid leírás (og:description) és a valós megjelenési idő (article:published_time / JSON-LD)."""
     import requests
     try:
         r = requests.get(url, timeout=timeout, headers={"User-Agent": "Mozilla/5.0 (compatible; FinanceNewsApp/1.0)"})
         if r.status_code != 200:
-            return ""
-        head = r.text[:200000]
+            return "", None
+        head = r.text[:250000]
     except Exception:
-        return ""
+        return "", None
+    desc = ""
     for rx in (META_A, META_B):
         m = rx.search(head)
         if m:
-            return clean(m.group(1))
-    return ""
+            desc = clean(m.group(1))
+            break
+    pub = None
+    for rx in (PUB_A, PUB_B, PUB_LD):
+        m = rx.search(head)
+        if m and parse_dt(m.group(1)):
+            pub = parse_dt(m.group(1))
+            break
+    return desc, pub
 
 
-def enrich_summaries(items, limit=25, fetch=page_description):
-    """Azoknál a híreknél, ahol a kivonat megegyezik a címmel, egyszer megpróbálja a cikk oldaláról kiolvasni a leírást."""
+def enrich_from_pages(items, now, limit=40, fetch=page_info):
+    """Hírenként egyszer: pótolja a hiányzó leírást, és kijavítja az időpontot, ha a cikk saját megjelenési ideje eltér a csatornáétól
+    (a csatornák gyakran a legutóbbi frissítés idejét adják meg)."""
     n = 0
     for it in sorted(items, key=lambda x: -x["score"]):
         if n >= limit:
             break
-        if it.get("hid") or it.get("sf") or it["sum"] != it["title"]:
+        if it.get("hid"):
+            continue
+        need_desc = it["sum"] == it["title"] and not it.get("sf")
+        need_time = not it.get("pf")
+        if not (need_desc or need_time):
             continue
         n += 1
-        it["sf"] = 1
-        d = fetch(it["src"][0])
-        if len(d) > 40 and d.lower()[:40] != html.unescape(it["title"]).lower()[:40]:
-            it["sum"] = esc(shorten(d))
+        desc, pub = fetch(it["src"][0])
+        it["sf"] = it["pf"] = 1
+        if need_desc and len(desc) > 40 and desc.lower()[:40] != html.unescape(it["title"]).lower()[:40]:
+            it["sum"] = esc(shorten(desc))
             if it["tr"]:
                 it["snt"] = True  # a cím már magyar, csak a kivonatot kell lefordítani
+        if need_time and pub and pub <= now + timedelta(minutes=10) and abs(pub - iso(it["ts"])) > timedelta(minutes=10):
+            it["ts"] = pub.isoformat()
+            if not it.get("upd"):  # a megjelent adattal frissített hír a kiadás idejét mutatja
+                loc = pub.astimezone(LOCAL)
+                it["d"], it["time"] = loc.strftime("%Y-%m-%d"), loc.strftime("%H:%M")
+            it["tf"] = 1
     return items
 
 
@@ -506,7 +537,7 @@ def main():
     known = {i["id"] for i in old}
     fresh = [i for i in new if i["id"] not in known]
     items = merge(old, new)
-    enrich_summaries(items)
+    enrich_from_pages(items, now)
     if not a.no_translate:
         try:
             translate_items(items, make_translator())
