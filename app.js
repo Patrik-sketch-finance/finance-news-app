@@ -89,14 +89,17 @@ h+='<line x1="'+x+'" x2="'+x+'" y1="'+Y(q[1])+'" y2="'+Y(q[2])+'" style="stroke:
 h+='<text x="'+L+'" y="'+(H-6)+'">−2 óra</text><text x="'+ex+'" y="'+(H-6)+'" text-anchor="middle">hír</text><text x="'+(W-R)+'" y="'+(H-6)+'" text-anchor="end">'+(n.rx.final?'+24 óra':'most')+'</text></svg>';
 return h+'<p class="note">Valós 5 perces árakból készült, '+d.bar+' perces gyertyák. A kék függőleges vonal a hír (vagy a megjelent adat) időpontja, a szaggatott vízszintes vonal az akkori ár. A zárt piaci időszakok kimaradnak.</p>'}
 function lnk(s){return '<a href="'+s[0]+'" target="_blank" rel="noopener noreferrer">'+s[1]+' ↗</a>'}
-function plainDetail(n){
+function headHtml(n){
 var h='<span class="tag">'+n.t+' · '+(rl(n.d)?rl(n.d)+' · ':'')+dt(n.d,1)+' · '+n.time+'</span> '+rb(n.rk)+'<h2>'+n.title+'</h2>';
-if(n.upd){h+='<p><b>Előzetes várakozás:</b> '+n.sum+'</p><p><b>Megjelent ('+n.upd.d+' '+n.upd.time+'):</b> '+n.upd.sum+'</p><p class="src">Előzetes forrás: '+lnk(n.src)+' · Megjelent adat: '+lnk(n.upd.src)+' <span>('+n.src[2]+' nyelvű)</span></p>'}
+if(n.upd){h+='<p><b>Előzetes várakozás:</b> '+n.sum.split("§").join(" ")+'</p><p><b>Megjelent ('+n.upd.d+' '+n.upd.time+'):</b> '+n.upd.sum+'</p><p class="src">Előzetes forrás: '+lnk(n.src)+' · Megjelent adat: '+lnk(n.upd.src)+' <span>('+n.src[2]+' nyelvű)</span></p>'}
 else h+=(n.sum==n.title?'<p class="note">A forrás ehhez a hírhez nem adott leírást.</p>':sm(n.sum))+'<p class="src">Forrás: '+lnk(n.src)+' <span>('+n.src[2]+' nyelvű)</span></p>';
 if(n.tr)h+='<p class="note">Automatikus gépi fordítás'+(n.ot?' (eredeti cím: '+n.ot+')':'')+'. A pontos tartalomért kattints a forrásra.</p>';
+return h}
+function plainDetail(n){
+var h=headHtml(n);
 h+=rxBox(n);h+=realChart(n);
 if(n.st&&n.st.length){h+='<h3>Érintett részvények</h3><div class="chips">'+n.st.map(function(s){return '<span class="ch" title="'+s[2]+'">'+s[0]+'</span>'}).join("")+'</div><p class="note">A lista a hírben említett cégek és az érintett ágazat alapján készült.</p>'}
-h+='<p class="note">Előzetes hatásbecslés ehhez a hírhez még nincs'+(n.rx?', a mért mozgás fent látható':'')+'. AI-elemzés bekapcsolásával becslés is készíthető.</p>';
+h+='<p class="note">Előzetes hatásbecslés ehhez a hírhez nincs'+(n.rx?', a mért mozgás fent látható':', a mért mozgás a hír megjelenése után jelenik meg')+'.</p>';
 if(n.evs)h+='<div class="seg" role="group" aria-label="Időablak">'+TN.map(function(x,k){return '<button aria-pressed="'+(k==TF)+'" onclick="setTF('+k+')">'+x+'</button>'}).join("")+'</div>'+realBox(n);
 return h}
 function useNews(j){
@@ -129,15 +132,17 @@ var n=N[CUR];
 if(!n.imp){el.innerHTML=plainDetail(n);return}
 if(CUR!==LA){LA=CUR;AS=am(n.imp.map(Math.abs));SS=am(n.st.map(function(s){return Math.abs(s[1])}))}
 var im=n.imp.map(function(v,j){return sc(v,TF,j)}),sv=n.st.map(function(s,j){return sc(s[1],TF,j+6)}),mx=Math.max.apply(null,im.concat(sv).map(Math.abs))||1;
-h='<span class="tag">'+n.t+' · '+(rl(n.d)?rl(n.d)+' · ':'')+dt(n.d,1)+' · '+n.time+'</span> '+rb(n.rk)+'<h2>'+n.title+'</h2>'+sm(n.sum)+'<p class="src">Forrás: <a href="'+n.src[0]+'" target="_blank" rel="noopener noreferrer">'+n.src[1]+' ↗</a> <span>('+n.src[2]+' nyelvű)</span></p>';
+h=headHtml(n);
 h+='<div class="seg" role="group" aria-label="Időablak">'+TN.map(function(x,k){return '<button aria-pressed="'+(k==TF)+'" onclick="setTF('+k+')">'+x+'</button>'}).join("")+'</div>';
 h+='<h3>Várható hatás, '+TN[TF]+'</h3><div class="rows">';
 A.forEach(function(a,k){h+='<div class="r"><span class="n">'+a+'</span>'+bar(im[k],mx)+'<span class="v '+cls(im[k])+'">'+pc(im[k])+'</span></div>'});
 h+='</div><p class="note">Megbízhatóság: '+n.conf+'</p>'+chart("Eszköz becsült árfolyama az esemény után",A,AS,"setAS",im[AS],AS*2+CUR);
-h+='<h3>Érintett részvények, '+TN[TF]+'</h3><div class="rows">';
+if(n.st.length){h+='<h3>Érintett részvények, '+TN[TF]+'</h3><div class="rows">';
 n.st.forEach(function(s,j){h+='<div class="r"><span class="n">'+s[0]+'</span>'+bar(sv[j],mx)+'<span class="v '+cls(sv[j])+'">'+pc(sv[j])+'</span></div><div class="note" style="margin:-4px 0 4px 74px">'+s[2]+'</div>'});
-h+='</div>'+chart("Részvény becsült árfolyama az esemény után",n.st.map(function(s){return s[0]}),SS,"setSS",sv[SS],SS*3+CUR+1);
+h+='</div>'+chart("Részvény becsült árfolyama az esemény után",n.st.map(function(s){return s[0]}),SS,"setSS",sv[SS],SS*3+CUR+1)}
+h+=rxBox(n);h+=realChart(n);
 if(n.evs){h+=realBox(n);if(REAL){el.innerHTML=h;return}}
+if(!n.hd){el.innerHTML=h;return}
 h+='<h3>Múltbeli hasonló események, '+TN[TF]+'</h3><div class="tw"><table><tr><th>Időpont</th>'+n.hd.map(function(x){return '<th>'+x+'</th>'}).join("")+'</tr>';
 n.h.forEach(function(r,ri){h+='<tr><td>'+r[0]+'</td><td>'+r[1]+'</td>';for(var k=2;k<r.length;k++){var v=sc(r[k],TF,ri+k);h+='<td class="'+cls(v)+'">'+pc(v)+'</td>'}h+='</tr>'});
 el.innerHTML=h+'</table></div><p class="note">'+n.hn+'</p>'}

@@ -49,5 +49,5 @@ Az oldal egy ingyenes GitHub Pages weboldalként fut, az adatot (CPI/NFP histori
 - **CPI és NFP hírek** a valós historikus reakciókhoz kötődnek (a hír alatt megjelenik a „Valós historikus reakciók" rész).
 
 ## Mi nincs benne (még)
-- Hatásbecslés és gyertyagörbe az automatikus hírekhez, valamint a háromrészes (Mi történt / Miért fontos / Mire figyelj) elemzés. Ehhez AI-elemzés kell (Anthropic API-kulcs, használat alapú költség).
+- Előzetes hatásbecslés és háromrészes (Mi történt / Miért fontos / Mire figyelj) elemzés az automatikus hírekhez. Ehhez AI-elemzés kellene, jelenleg nincs bekapcsolva.
 - Mintahírek nincsenek: az oldal csak a valós, gyűjtött híreket mutatja. Ahol nincs hír, ott „Nincs jelentős hír" áll.

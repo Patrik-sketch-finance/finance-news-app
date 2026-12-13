@@ -14,7 +14,7 @@ Mit csinál:
   7. A friss (alapból 14 napos) híreket a data/news.json tartalmazza, a régebbieket havi fájlokba archiválja
      (data/archive/ÉÉÉÉ-HH.json), és vezeti a napi összesítőt (data/days.json) a naptár jelöléseihez.
 
-Nincs benne előzetes hatásbecslés és AI-elemzés: az a következő lépés (Anthropic API-kulccsal).
+Nincs benne előzetes hatásbecslés és AI-elemzés (ingyenes üzemmód).
 
 Használat:
   python news.py --out data/news.json
@@ -229,7 +229,7 @@ def enrich_from_pages(items, now, limit=40, fetch=page_info):
             it["sum"] = esc(shorten(desc))
             if it["tr"]:
                 it["snt"] = True  # a cím már magyar, csak a kivonatot kell lefordítani
-        if need_time and pub and pub <= now + timedelta(minutes=10) and abs(pub - iso(it["ts"])) > timedelta(minutes=10):
+        if need_time and pub and pub <= now + timedelta(minutes=10) and pub != iso(it["ts"]):
             it["ts"] = pub.isoformat()
             if not it.get("upd"):  # a megjelent adattal frissített hír a kiadás idejét mutatja
                 loc = pub.astimezone(LOCAL)
