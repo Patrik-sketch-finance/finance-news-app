@@ -48,6 +48,15 @@ Az oldal egy ingyenes GitHub Pages weboldalként fut, az adatot (CPI/NFP histori
 - **Megtörtént esemény frissítése:** ha egy várt esemény (CPI, NFP, PPI, GDP, PCE, Fed-döntés) hivatalos adata megjelent, az előzetes hír frissül: megjelenik a „Megjelent" adat, és a hír alatt a tényleges piaci reakció (1 óra, eddig, 1 nap; 5 perces árakból, a megjelenés időpontjától). A reakció 26 óráig frissül, utána végleges. Az árfolyam-letöltés csak az utolsó 5 napra működik, ezért régebbi hírekhez nem készül utólag reakció.
 - **CPI és NFP hírek** a valós historikus reakciókhoz kötődnek (a hír alatt megjelenik a „Valós historikus reakciók" rész).
 
+## Elemzői várakozások
+Az oldal tetején a „Hírek / Elemzői várakozások" kapcsolóval érhető el.
+- **Kit követ:** az `analysts_watchlist.json` listája (nagybankok és néhány ismert stratéga). A lista szabadon szerkeszthető: új elemzőt a `name`, `org` és `aliases` (a hírcímekben keresett nevek) megadásával veheted fel. A személyek szerepkörét ellenőrizd, mert változhat.
+- **Honnan:** háromóránként a Google Hírek ingyenes RSS-éből, az utolsó 14 napra (`analysts.py`).
+- **Mit olvas ki:** számszerű várakozásokat (célárak) az S&P 500-ra, Nasdaqra, aranyra, Brent és WTI olajra, Bitcoinra és a dollárindexre, az időtávval (pl. 2026 év vége), ha a hírcímben szerepel.
+- **Változáskövetés:** elemző + eszköz + időtáv szerint tárolja az aktuális várakozást. Ha valaki másik értéket mond, az előzőt megőrzi, rögzíti a változás napját, és az oldalon a „Legutóbbi változások" listában és a táblázatban „Frissült" jelzéssel megjelenik (előző → új érték, százalékos eltérés, forráslink). A régebbi állítások nem írják felül az újabbat.
+- **Összesítés:** eszközönként és időtávonként a medián és a tartomány, és ha van utolsó ár (SP500, arany, Bitcoin, WTI), a medián eltérése tőle.
+- **Korlát (fontos):** a kinyerés szabályalapú, csak a hírcímekre és kivonatokra támaszkodik, ezért téves lehet (rossz szám, rossz időtáv, félreértett mondat). Ezért minden sor alatt látszik az eredeti cím és a forráslink. Csak azt rögzíti, ami konkrét számként szerepel a címben vagy a kivonatban és az elemző neve ugyanabban a mondatban van.
+
 ## Mi nincs benne (még)
 - Előzetes hatásbecslés és háromrészes (Mi történt / Miért fontos / Mire figyelj) elemzés az automatikus hírekhez. Ehhez AI-elemzés kellene, jelenleg nincs bekapcsolva.
 - Mintahírek nincsenek: az oldal csak a valós, gyűjtött híreket mutatja. Ahol nincs hír, ott „Nincs jelentős hír" áll.

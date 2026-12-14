@@ -6,6 +6,7 @@ on:
   schedule:
     - cron: "30 21 * * 1-5"   # historikus adat és árak: hétköznap 21:30 UTC, az amerikai zárás után
     - cron: "15 * * * *"      # hírek: óránként
+    - cron: "45 */3 * * *"    # elemzői várakozások: háromóránként
   workflow_dispatch:           # kézi indítás az Actions fülről
 
 permissions:
@@ -55,6 +56,10 @@ jobs:
       - name: Hírek gyűjtése (ingyenes RSS)
         if: github.event_name == 'workflow_dispatch' || github.event.schedule == '15 * * * *'
         run: python news.py --out data/news.json
+
+      - name: Elemzői várakozások gyűjtése
+        if: github.event_name == 'workflow_dispatch' || github.event.schedule == '45 */3 * * *'
+        run: python analysts.py --out data/analysts.json
 
       - name: Adatfájlok mentése a tárolóba
         if: github.event_name != 'push'

@@ -1,0 +1,23 @@
+{
+  "megjegyzes": "Szerkeszthető lista. Az aliasokat a hírcímekben keresi a szkript. A személyek szerepkörét ellenőrizd, mert változhat.",
+  "analysts": [
+    {"id": "goldman", "name": "Goldman Sachs", "org": "Goldman Sachs", "aliases": ["Goldman Sachs", "Goldman"]},
+    {"id": "morgan-stanley", "name": "Morgan Stanley (Mike Wilson)", "org": "Morgan Stanley", "aliases": ["Morgan Stanley", "Mike Wilson"]},
+    {"id": "jpmorgan", "name": "JPMorgan", "org": "JPMorgan", "aliases": ["JPMorgan", "J.P. Morgan"]},
+    {"id": "bofa", "name": "Bank of America", "org": "Bank of America", "aliases": ["Bank of America", "BofA"]},
+    {"id": "citi", "name": "Citi", "org": "Citigroup", "aliases": ["Citigroup", "Citi"]},
+    {"id": "deutsche", "name": "Deutsche Bank", "org": "Deutsche Bank", "aliases": ["Deutsche Bank"]},
+    {"id": "ubs", "name": "UBS", "org": "UBS", "aliases": ["UBS"]},
+    {"id": "wells", "name": "Wells Fargo", "org": "Wells Fargo", "aliases": ["Wells Fargo"]},
+    {"id": "barclays", "name": "Barclays", "org": "Barclays", "aliases": ["Barclays"]},
+    {"id": "hsbc", "name": "HSBC", "org": "HSBC", "aliases": ["HSBC"]},
+    {"id": "evercore", "name": "Evercore ISI", "org": "Evercore ISI", "aliases": ["Evercore ISI", "Evercore"]},
+    {"id": "bernstein", "name": "Bernstein", "org": "Bernstein", "aliases": ["Bernstein"]},
+    {"id": "stanchart", "name": "Standard Chartered", "org": "Standard Chartered", "aliases": ["Standard Chartered"]},
+    {"id": "fundstrat", "name": "Tom Lee (Fundstrat)", "org": "Fundstrat", "aliases": ["Tom Lee", "Fundstrat"]},
+    {"id": "yardeni", "name": "Ed Yardeni", "org": "Yardeni Research", "aliases": ["Yardeni"]},
+    {"id": "ark", "name": "Cathie Wood (ARK Invest)", "org": "ARK Invest", "aliases": ["Cathie Wood", "ARK Invest"]},
+    {"id": "wedbush", "name": "Dan Ives (Wedbush)", "org": "Wedbush", "aliases": ["Dan Ives", "Wedbush"]},
+    {"id": "gundlach", "name": "Jeffrey Gundlach (DoubleLine)", "org": "DoubleLine", "aliases": ["Gundlach", "DoubleLine"]}
+  ]
+}

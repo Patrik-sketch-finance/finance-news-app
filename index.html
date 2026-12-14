@@ -10,11 +10,13 @@
 <body>
 <header>
 <h1>Piaci hírek és hatáselemzés</h1>
-<span class="demo">Prototípus – 2026. dec. 9–10. hírei valós eseményekre épülnek. A hatásbecslések, a múltbeli táblázatok, a görbék és a további napok hírei minta adatok. Referenciaárak: dec. 7–8. szintek, nem élő árfolyam.</span>
+<div class="seg" id="views" role="group" aria-label="Nézet"></div>
+<span class="demo">Hírek: automatikus RSS-gyűjtés kulcsszavas besorolással. A historikus adat valós, a referenciaárak az utolsó zárások.</span>
 </header>
-<main>
+<main id="main">
 <div class="side"><section class="panel" id="day" aria-label="Napi hírek"></section><section class="panel" id="cal" aria-label="Naptár"></section></div>
 <article class="panel" id="detail" aria-live="polite"></article>
+<section class="panel" id="an" aria-label="Elemzői várakozások"></section>
 </main>
 <script src="app.js" defer></script>
 </body>
