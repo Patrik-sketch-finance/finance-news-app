@@ -4,14 +4,15 @@ Piaci hírek app – elemzői várakozások v0.1 (ingyenes)
 
 Mit csinál:
   1. Az analysts_watchlist.json elemzőire/bankjaira lekérdezi a Google Hírek RSS-t (ingyenes), az utolsó 14 napra.
-  2. A hírcímekből és kivonatokból kinyeri a konkrét számszerű várakozásokat (célárak: S&P 500, Nasdaq, arany, olaj, Bitcoin, DXY).
+  2. A hírcímekből és kivonatokból kinyeri a konkrét számszerű várakozásokat (célárak: S&P 500, Nasdaq, arany, olaj, Bitcoin, DXY)
+     és az álláspontokat (emelt/csökkentett súly, bullish/bearish: amerikai részvények, arany, Bitcoin, állampapírok, dollár).
   3. Elemző + eszköz + időtáv szerint vezeti az aktuális várakozást (data/analysts.json). Ha valaki másik értéket mond,
      az előzőt eltárolja (prev), és megjelöli a változás dátumát.
 
 Korlátok: a kinyerés szabályalapú, a hírcímekre és kivonatokra támaszkodik, ezért téves lehet. Mindig a forráslinken ellenőrizd.
 Használat:  python analysts.py --out data/analysts.json
 """
-import argparse, html, json, re
+import argparse, html, json, re, sys, time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import quote
@@ -88,9 +89,9 @@ def extract(text, aliases):
     """A szövegből a megadott elemzőhöz kötött várakozások: [{asset, horizon, value, prev}]."""
     out = []
     for sent in sentences(text):
-        if not any(re.search(r"\b" + re.escape(a) + r"\b", sent, re.I) for a in aliases) or not VIEWKW.search(sent):
+        if not any(re.search(r"\b" + re.escape(a) + r"\b", sent, re.I) for a in aliases):
             continue
-        for asset, (rx, lo, hi) in ASSETS.items():
+        for asset, (rx, lo, hi) in (ASSETS.items() if VIEWKW.search(sent) else ()):
             if not (rx.search(sent) or (asset == "WTI" and CRUDE.search(sent) and not ASSETS["Brent"][0].search(sent))):
                 continue
             prev, val = None, None
@@ -105,12 +106,49 @@ def extract(text, aliases):
                     continue
                 pick = next((v for pos, v in cands if re.search(r"(?:to|at|of|near|above|below|reach\w*|hit)\s*\$?\s*$", sent[max(0, pos - 14):pos], re.I)), cands[0][1])
                 val = pick
-            out.append({"asset": asset, "horizon": horizon(sent), "value": round(val, 2), "prev": prev})
+            out.append({"kind": "target", "asset": asset, "horizon": horizon(sent), "value": round(val, 2), "prev": prev})
+        if any(re.search(r"\b" + re.escape(a) + r"\b", sent, re.I) for a in aliases):
+            st = stance_of(sent)
+            if st is not None:
+                for asset, rx in STANCE_ASSETS.items():
+                    if rx.search(sent):
+                        out.append({"kind": "stance", "asset": asset, "horizon": "", "value": st[0], "lab": st[1], "prev": None})
     return out
 
 
+STANCE_ASSETS = {
+    "SP500": re.compile(r"(?:U\.?S\.?|American)\s+(?:stocks|equities|shares)|S&P(?:\s*500)?(?!\s*Global)|\bWall Street\b", re.I),
+    "Arany": re.compile(r"\bgold\b", re.I),
+    "BTC": re.compile(r"\bbitcoin\b|\bcrypto(?:currenc\w+)?\b", re.I),
+    "Kötvény": re.compile(r"\bTreasur(?:y|ies)\b|U\.?S\.?\s+bonds", re.I),
+    "DXY": re.compile(r"\bdollar\b", re.I),
+}
+TO_STANCE = re.compile(r"\bto\s+(overweight|underweight|neutral|equal[- ]weight|market[- ]weight)\b", re.I)
+BULL = re.compile(r"\b(bullish|overweight|upgrades?)\b", re.I)
+BEAR = re.compile(r"\b(bearish|underweight|downgrades?)\b", re.I)
+NEUT = re.compile(r"\b(neutral|equal[- ]weight|market[- ]weight)\b", re.I)
+SCORE = {"overweight": 1, "bullish": 1, "upgrade": 1, "upgrades": 1, "underweight": -1, "bearish": -1, "downgrade": -1, "downgrades": -1}
+
+
+def stance_of(sent):
+    """(pontszám: 1 / 0 / -1, címke) vagy None, ha a mondatból nem állapítható meg egyértelműen."""
+    m = TO_STANCE.search(sent)
+    if m:
+        w = m.group(1).lower().replace(" ", "-")
+        return (1 if w == "overweight" else -1 if w == "underweight" else 0), w
+    b, r = BULL.search(sent), BEAR.search(sent)
+    if b and not r:
+        return 1, b.group(1).lower().rstrip("s") if b.group(1).lower().endswith("grades") else b.group(1).lower()
+    if r and not b:
+        return -1, r.group(1).lower().rstrip("s") if r.group(1).lower().endswith("grades") else r.group(1).lower()
+    n = NEUT.search(sent)
+    if n and not b and not r:
+        return 0, n.group(1).lower().replace(" ", "-")
+    return None
+
+
 def google_url(aliases):
-    q = "(" + " OR ".join(f'"{a}"' for a in aliases) + ') (S&P 500 OR Nasdaq OR gold OR bitcoin OR oil OR "price target" OR forecast) when:14d'
+    q = "(" + " OR ".join(f'"{a}"' for a in aliases) + ') (S&P 500 OR Nasdaq OR gold OR bitcoin OR oil OR "price target" OR forecast OR overweight OR underweight OR bullish OR bearish) when:14d'
     return "https://news.google.com/rss/search?q=" + quote(q) + "&hl=en-US&gl=US&ceid=US:en"
 
 
@@ -144,51 +182,107 @@ def fetch_statements(analyst, url_fn=google_url, now=None):
 
 
 def apply_statements(views, stmts, min_change=0.003):
-    """A kinyert állításokat időrendben alkalmazza. Ha az érték változott, az előzőt eltárolja és jelöli a változás napját."""
-    idx = {f"{v['asset']}|{v['horizon']}": v for v in views}
+    """A kinyert állításokat időrendben alkalmazza. Ha az érték (vagy az álláspont) változott, az előzőt eltárolja és jelöli a változás napját."""
+    for v in views:
+        v.setdefault("kind", "target")
+    idx = {f"{v['kind']}|{v['asset']}|{v['horizon']}": v for v in views}
     for s in sorted(stmts, key=lambda x: x["dt"]):
-        k = f"{s['asset']}|{s['horizon']}"
+        kind = s.get("kind", "target")
+        k = f"{kind}|{s['asset']}|{s['horizon']}"
         v = idx.get(k)
         base = {"d": s["d"], "title": s["title"], "url": s["url"], "src": s["src"]}
         if v is None:
-            v = {"asset": s["asset"], "horizon": s["horizon"], "value": s["value"], "prev": s["prev"],
-                 "changed": s["d"] if s["prev"] is not None else None, "history": [{"d": s["d"], "v": s["value"]}], **base}
+            v = {"kind": kind, "asset": s["asset"], "horizon": s["horizon"], "value": s["value"], "prev": s["prev"],
+                 "changed": s["d"] if s["prev"] is not None else None, "history": [{"d": s["d"], "v": s["value"]}], "hu": None, **base}
+            if kind == "stance":
+                v["lab"], v["plab"] = s["lab"], None
             views.append(v); idx[k] = v
             continue
         if s["d"] < v["d"]:
             continue  # régebbi állítás, mint a tárolt
-        if abs(s["value"] - v["value"]) / v["value"] > min_change:
+        changed = (s["value"] != v["value"]) if kind == "stance" else abs(s["value"] - v["value"]) / v["value"] > min_change
+        if changed:
             v["prev"], v["value"], v["changed"] = v["value"], s["value"], s["d"]
+            if kind == "stance":
+                v["plab"], v["lab"] = v.get("lab"), s["lab"]
             v["history"] = (v["history"] + [{"d": s["d"], "v": s["value"]}])[-20:]
+        if v.get("title") != base["title"]:
+            v["hu"] = None  # új cím: újra kell fordítani
         v.update(base)
     return views
 
 
-def run(watch, now, url_fn=google_url, old=None):
+def tidy(views):
+    """Ismétlődések egyesítése: az időtáv nélküli célár elhagyható, ha ugyanaz az elemző ugyanarra az eszközre ugyanazt az értéket
+    (±0,5%) időtávval is megadta. A frissebb forrást átveszi."""
+    tg = [v for v in views if v.get("kind", "target") == "target"]
+    drop = set()
+    for v in tg:
+        if v["horizon"] == "":
+            for o in tg:
+                if o is not v and o["asset"] == v["asset"] and o["horizon"] and abs(o["value"] - v["value"]) / v["value"] <= 0.005:
+                    if v["d"] > o["d"]:
+                        o.update({"d": v["d"], "title": v["title"], "url": v["url"], "src": v["src"], "hu": v.get("hu")})
+                    drop.add(id(v))
+                    break
+    return [v for v in views if id(v) not in drop]
+
+
+def translate_titles(analysts, tr, limit=60):
+    """A címek magyarra fordítása (ingyenes gépi fordítás); a hibák nem állítják meg a futást."""
+    cache, fails, n = {}, 0, 0
+    for a in analysts:
+        for v in a["views"]:
+            if v.get("hu") or not v.get("title"):
+                continue
+            t = html.unescape(v["title"])
+            if t not in cache:
+                if n >= limit or fails >= 3:
+                    continue
+                try:
+                    cache[t] = esc(tr(t)); n += 1; fails = 0
+                    time.sleep(0.2)
+                except Exception as e:
+                    fails += 1
+                    print("Figyelem: a fordítás nem sikerült:", str(e)[:200])
+                    continue
+            v["hu"] = cache[t]
+
+
+def run(watch, now, url_fn=google_url, old=None, translate=True):
     old = {a["id"]: a for a in (old or {}).get("analysts", [])}
     out = []
     cutoff = (now.astimezone(LOCAL) - timedelta(days=400)).strftime("%Y-%m-%d")
     for a in watch["analysts"]:
         prev = old.get(a["id"], {})
-        views = apply_statements(list(prev.get("views", [])), fetch_statements(a, url_fn, now))
+        views = tidy(apply_statements(list(prev.get("views", [])), fetch_statements(a, url_fn, now)))
         views = [v for v in views if v["d"] >= cutoff]
-        out.append({"id": a["id"], "name": a["name"], "org": a["org"], "views": sorted(views, key=lambda v: (v["asset"], v["horizon"]))})
+        out.append({"id": a["id"], "name": a["name"], "org": a["org"], "views": sorted(views, key=lambda v: (v["kind"], v["asset"], v["horizon"]))})
+    if translate:
+        try:
+            sys.path.insert(0, str(Path(__file__).resolve().parent))
+            from news import make_translator
+            translate_titles(out, translate if callable(translate) else make_translator())
+        except Exception as e:
+            print("Figyelem: a fordító nem érhető el, a címek angolul maradnak:", e)
     return {"generated": now.astimezone(LOCAL).strftime("%Y-%m-%d %H:%M"), "analysts": out}
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default="data/analysts.json")
+    ap.add_argument("--no-translate", action="store_true")
     ap.add_argument("--watchlist", default=str(Path(__file__).with_name("analysts_watchlist.json")))
     a = ap.parse_args()
     out = Path(a.out); out.parent.mkdir(parents=True, exist_ok=True)
     watch = json.loads(Path(a.watchlist).read_text(encoding="utf-8"))
     old = json.loads(out.read_text(encoding="utf-8")) if out.exists() else None
-    res = run(watch, datetime.now(timezone.utc), old=old)
+    res = run(watch, datetime.now(timezone.utc), old=old, translate=not a.no_translate)
     out.write_text(json.dumps(res, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     n = sum(len(x["views"]) for x in res["analysts"])
     ch = sum(1 for x in res["analysts"] for v in x["views"] if v.get("prev") is not None)
-    print(f"{len(res['analysts'])} elemző, {n} várakozás, ebből {ch} változással → {out}")
+    hu = sum(1 for x in res["analysts"] for v in x["views"] if v.get("hu"))
+    print(f"{len(res['analysts'])} elemző, {n} várakozás/álláspont, ebből {ch} változással, {hu} lefordított cím → {out}")
 
 
 if __name__ == "__main__":
