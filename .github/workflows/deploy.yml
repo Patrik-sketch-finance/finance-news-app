@@ -85,5 +85,30 @@ jobs:
         with:
           path: site
 
-      - id: deployment
+      # A GitHub néha késve listázza a feltöltött csomagot, ezért a közzétételt (és csak azt) újrapróbáljuk.
+      - name: Rövid várakozás
+        run: sleep 10
+
+      - name: Közzététel
+        id: deployment
+        uses: actions/deploy-pages@v4
+        continue-on-error: true
+
+      - name: Várakozás az újrapróbálás előtt
+        if: steps.deployment.outcome == 'failure'
+        run: sleep 20
+
+      - name: Közzététel (újrapróbálás 1)
+        id: deployment_retry_1
+        if: steps.deployment.outcome == 'failure'
+        uses: actions/deploy-pages@v4
+        continue-on-error: true
+
+      - name: Várakozás az újrapróbálás előtt
+        if: steps.deployment_retry_1.outcome == 'failure'
+        run: sleep 60
+
+      - name: Közzététel (újrapróbálás 2)
+        id: deployment_retry_2
+        if: steps.deployment_retry_1.outcome == 'failure'
         uses: actions/deploy-pages@v4
