@@ -55,8 +55,6 @@ RULES = [
     ("Kripto", re.compile(r"\b(bitcoin|btc|ethereum|ether|crypto\w*|stablecoins?|coinbase|spot etfs?)\b", re.I)),
     ("AI", re.compile(r"\b(artificial intelligence|openai|anthropic|nvidia|semiconductors?|chipmakers?|"
                       r"data cent(?:er|re)s?|gpus?|hbm|llms?|ai (?:chips?|stocks?|models?|spending|boom|bubble))\b", re.I)),
-    ("Geopolitika", re.compile(r"\b(war|sanctions?|iran\w*|russia\w*|ukrain\w*|hormuz|opec\+?|israel\w*|gaza|"
-                               r"ceasefire|missiles?|strait|oil prices?|crude|pipeline|embargo)\b", re.I)),
     ("Makro", re.compile(r"\b(fed|fomc|federal reserve|inflation|cpi|ppi|pce|payrolls?|nonfarm|jobs report|"
                          r"unemployment|jobless claims|gdp|treasury yields?|interest rates?|rate (?:hike|cut|decision)s?|"
                          r"retail sales|consumer (?:price|confidence|sentiment)|recession|tariffs?)\b", re.I)),
@@ -64,6 +62,29 @@ RULES = [
                              r"revenue|profit|shares (?:rose|fell|jump\w*|slump\w*|surge\w*|plung\w*)|"
                              r"stock (?:jump\w*|slump\w*|plung\w*|surg\w*))\b", re.I)),
 ]
+GEO = re.compile(r"\b(war|iran\w*|russia\w*|ukrain\w*|israel\w*|gaza|ceasefire|missiles?|china|taiwan|nato|houthi\w*|red sea|middle east|venezuela\w*)\b", re.I)
+ECON = re.compile(r"\b(oil|crude|gas|lng|energy|sanctions?|tariffs?|trade|shipping|tankers?|markets?|stocks?|economy|economic|currency|dollar|exports?|imports?|supply|embargo|pipeline|opec\+?|inflation|prices?|investors?)\b", re.I)
+STRONG_GEO = re.compile(r"\b(opec\+?|sanctions?|embargo|hormuz|strait of|oil prices?|crude|pipeline|tariffs?)\b", re.I)
+NOISE = re.compile(r"\b(evict\w*|murder\w*|stabb\w*|football|soccer|cricket|tennis|celebrit\w*|obituar\w*|wedding|recipes?|horoscope|royal family|actor|actress|singer|film|movie|album|earthquake|wildfire|flood\w*)\b", re.I)
+BLOCKFILE = Path(__file__).with_name("blocklist.txt")
+
+
+def is_geo(text):
+    """Geopolitikai hír csak akkor, ha piaci vonatkozása is van (olaj, szankció, vám, kereskedelem stb.), és nem zajhír."""
+    if STRONG_GEO.search(text):
+        return True
+    return bool(GEO.search(text) and ECON.search(text) and not NOISE.search(text))
+
+
+def load_blocklist():
+    """A blocklist.txt sorai (üres sorok és # megjegyzések nélkül) kis- és nagybetűtől független kifejezések: a találó hírek kimaradnak."""
+    if not BLOCKFILE.exists():
+        return None
+    words = [l.strip() for l in BLOCKFILE.read_text(encoding="utf-8").splitlines() if l.strip() and not l.strip().startswith("#")]
+    return re.compile("|".join(words), re.I) if words else None
+
+
+BLOCK = load_blocklist()
 AI_UP = re.compile(r"\bAI\b")
 KEEP_BASE = {"Makro", "Kripto", "AI", "Egyéb"}
 
@@ -113,9 +134,13 @@ def esc(t):
 
 
 def classify(text, base):
+    if BLOCK and BLOCK.search(text):
+        return None
     for name, rx in RULES:
         if rx.search(text) or (name == "AI" and AI_UP.search(text)):
             return name
+    if is_geo(text):
+        return "Geopolitika"
     return base if base in KEEP_BASE else None
 
 
@@ -308,6 +333,20 @@ def rank(items):
     return items
 
 
+TR_FIXES = [  # (minta, csere): a gépi fordítás jellemző hibáinak javítása. Szabadon bővíthető.
+    (re.compile(r"\bG20-ak(?:nak|at|ban|ról|kal)?\b"), "G20"),
+    (re.compile(r"\bG7-ek(?:nek|et|ben|ről|kel)?\b"), "G7"),
+    (re.compile(r"\bNasdaq-ok\b"), "Nasdaq"),
+    (re.compile(r"\bSzövetségi Tartalék(?:bank|rendszer)?\b"), "Fed"),
+]
+
+
+def fix_tr(text):
+    for rx, rep_ in TR_FIXES:
+        text = rx.sub(rep_, text)
+    return text
+
+
 def make_translator(g=None, m=None):
     """Google (ingyenes, nem hivatalos) először, hiba esetén MyMemory (ingyenes, napi korláttal)."""
     if g is None:
@@ -338,10 +377,10 @@ def translate_items(items, tr, limit=60):
     for it in sorted(todo, key=lambda x: -x["score"])[:limit]:
         try:
             if it["tr"]:
-                it["sum"] = esc(tr(html.unescape(it["sum"])))
+                it["sum"] = esc(fix_tr(tr(html.unescape(it["sum"]))))
             else:
                 ot = it["title"]
-                it["title"], it["sum"] = esc(tr(html.unescape(it["title"]))), esc(tr(html.unescape(it["sum"])))
+                it["title"], it["sum"] = esc(fix_tr(tr(html.unescape(it["title"])))), esc(fix_tr(tr(html.unescape(it["sum"]))))
                 it["ot"], it["tr"] = ot, True
             it.pop("snt", None)
             fails, done = 0, done + 1
@@ -362,6 +401,28 @@ def merge(old, new):
             byid[i["id"]] = i
     # a már meglévő elemek (fordítás, frissítés, reakció) változatlanok maradnak
     return sorted(byid.values(), key=lambda x: (x["d"], x["time"]))
+
+
+SRC_BASE = {name: base for name, url, base, w in FEEDS}
+RV = 2  # a szűrőszabályok verziója: növelésével a mentett hírek újra ellenőrződnek
+
+
+def recheck(items):
+    """A mentett híreket az aktuális szabályokkal újraellenőrzi: a már nem releváns hírt elrejti (hid), a fordítási hibákat javítja."""
+    for it in items:
+        if it.get("hid"):
+            continue
+        for k in ("title", "sum"):
+            it[k] = esc(fix_tr(html.unescape(it[k]))) if it.get("tr") else it[k]
+        if it.get("rv") == RV or it.get("upd"):
+            continue
+        it["rv"] = RV
+        orig = html.unescape(it.get("ot") or it["title"])
+        if BLOCK and BLOCK.search(orig + " " + html.unescape(it["sum"])):
+            it["hid"] = True
+        elif it["t"] == "Geopolitika" and SRC_BASE.get(it["src"][1], "x") is None and not is_geo(orig):
+            it["hid"] = True
+    return items
 
 
 def iso(t):
@@ -543,6 +604,7 @@ def main():
             translate_items(items, make_translator())
         except Exception as e:
             print("Figyelem: a fordító nem érhető el, a hírek angolul maradnak:", e)
+    recheck(items)
     items = link_releases(items)
     if not a.no_reaction:
         add_rx(items, now)

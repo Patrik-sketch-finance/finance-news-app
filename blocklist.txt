@@ -1,0 +1,6 @@
+# Kizárt témák: soronként egy kifejezés (kis- és nagybetűtől független, reguláris kifejezés is lehet).
+# Ha egy hír címében vagy kivonatában szerepel, a hír kimarad, és a már mentett ilyen hírek is elrejtődnek.
+# Példák (a # eltávolításával kapcsolhatod be):
+# \bbaseball\b
+# \bcelebrity\b
+evict

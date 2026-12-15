@@ -261,8 +261,9 @@ def run(watch, now, url_fn=google_url, old=None, translate=True):
     if translate:
         try:
             sys.path.insert(0, str(Path(__file__).resolve().parent))
-            from news import make_translator
-            translate_titles(out, translate if callable(translate) else make_translator())
+            from news import make_translator, fix_tr
+            tr0 = translate if callable(translate) else make_translator()
+            translate_titles(out, lambda t: fix_tr(tr0(t)))
         except Exception as e:
             print("Figyelem: a fordító nem érhető el, a címek angolul maradnak:", e)
     return {"generated": now.astimezone(LOCAL).strftime("%Y-%m-%d %H:%M"), "analysts": out}

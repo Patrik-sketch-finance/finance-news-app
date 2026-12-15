@@ -37,6 +37,9 @@ Az oldal egy ingyenes GitHub Pages weboldalként fut, az adatot (CPI/NFP histori
 ## Hírek: hogyan működik az ingyenes gyűjtés
 - **Források (RSS):** Federal Reserve, BLS, EIA, SEC, CNBC, MarketWatch, Yahoo Finance, BBC, Al Jazeera, CoinDesk, Cointelegraph, TechCrunch és The Verge AI-rovata. A lista a `news.py` elején szerkeszthető. Ha egy csatorna megszűnik vagy átkerül, a szkript figyelmeztet, de a futás nem áll le.
 - **Besorolás:** kulcsszavak alapján (Makro, Vállalati, Geopolitika, Kripto, AI, Egyéb). Ami piaci szempontból nem releváns (sport, életmód), kimarad. Előfordulhat téves besorolás.
+- **Geopolitika szűrése:** geopolitikai hír csak akkor kerül be, ha piaci vonatkozása is van (olaj, gáz, szankció, vám, kereskedelem, piacok stb.). A tisztán politikai, katonai vagy emberi sorsokról szóló hírek kimaradnak.
+- **Tiltólista (`blocklist.txt`):** szerkeszthető fájl, soronként egy kifejezéssel (reguláris kifejezés is lehet). Ha egy hír címében vagy kivonatában szerepel, kimarad, és a már mentett ilyen híreket is elrejti. Ezzel bármilyen téma kizárható, amit nem szeretnél látni.
+- **Fordítás utójavítása:** a gépi fordítás jellemző hibáit (pl. „G20-ak" helyett „G20", „Szövetségi Tartalék" helyett „Fed") a `news.py` `TR_FIXES` listája javítja, minden futásnál a már mentett hírekre is. A lista bővíthető.
 - **Fontosság:** a forrás súlya és kulcsszavak (pl. kamatdöntés, CPI, szankció, gyorsjelentés) alapján, Alacsony / Közepes / Magas.
 - **Ismétlődések:** a hasonló címek közül a fontosabbat tartja meg. Egy nap egy csoportban legfeljebb 6 hír marad.
 - **Részvények:** a hírben említett cégek és az érintett ágazat alapján. Az irány és a mérték nincs becsülve.
