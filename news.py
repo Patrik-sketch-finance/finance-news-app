@@ -64,16 +64,20 @@ RULES = [
 ]
 GEO = re.compile(r"\b(war|iran\w*|russia\w*|ukrain\w*|israel\w*|gaza|ceasefire|missiles?|china|taiwan|nato|houthi\w*|red sea|middle east|venezuela\w*)\b", re.I)
 ECON = re.compile(r"\b(oil|crude|gas|lng|energy|sanctions?|tariffs?|trade|shipping|tankers?|markets?|stocks?|economy|economic|currency|dollar|exports?|imports?|supply|embargo|pipeline|opec\+?|inflation|prices?|investors?)\b", re.I)
+MIL = re.compile(r"\b(war|warfare|military|troops?|missiles?|drones?|air ?strikes?|strikes? (?:on|in|against)|invasion|invad\w*|ceasefire|truce|peace (?:talks|deal)|nuclear|nato|summit|treaty|blockade|coup|armed forces|navy|warships?|defen[cs]e (?:ministry|minister|spending|pact)|hostages?|annex\w*)\b", re.I)
 STRONG_GEO = re.compile(r"\b(opec\+?|sanctions?|embargo|hormuz|strait of|oil prices?|crude|pipeline|tariffs?)\b", re.I)
 NOISE = re.compile(r"\b(evict\w*|murder\w*|stabb\w*|football|soccer|cricket|tennis|celebrit\w*|obituar\w*|wedding|recipes?|horoscope|royal family|actor|actress|singer|film|movie|album|earthquake|wildfire|flood\w*)\b", re.I)
+CRYPTO_KW = re.compile(r"\b(bitcoin|btc|ethereum|ether|eth|crypto\w*|blockchain|stablecoins?|tokens?|tokeni[sz]\w*|defi|nfts?|altcoins?|solana|xrp|ripple|dogecoin|binance|coinbase|kraken|tether|usdc|usdt|circle internet|digital assets?|web3|miners?|halving|satoshi|spot etfs?|etfs?|microstrategy|saylor|polymarket)\b", re.I)
 BLOCKFILE = Path(__file__).with_name("blocklist.txt")
 
 
 def is_geo(text):
-    """Geopolitikai hír csak akkor, ha piaci vonatkozása is van (olaj, szankció, vám, kereskedelem stb.), és nem zajhír."""
+    """Geopolitikai hír: katonai/diplomáciai esemény (háború, tűzszünet, NATO, csúcstalálkozó, szankció stb.) vagy piaci vonatkozású konfliktushír. Emberi sorsokról, bűnügyről, sportról, szórakozásról szóló hír nem az."""
     if STRONG_GEO.search(text):
         return True
-    return bool(GEO.search(text) and ECON.search(text) and not NOISE.search(text))
+    if NOISE.search(text):
+        return False
+    return bool(MIL.search(text) or (GEO.search(text) and ECON.search(text)))
 
 
 def load_blocklist():
@@ -141,6 +145,8 @@ def classify(text, base):
             return name
     if is_geo(text):
         return "Geopolitika"
+    if base == "Kripto" and not CRYPTO_KW.search(text):
+        return None  # kriptós csatorna, de a hír nem kriptóról szól
     return base if base in KEEP_BASE else None
 
 
@@ -404,24 +410,39 @@ def merge(old, new):
 
 
 SRC_BASE = {name: base for name, url, base, w in FEEDS}
-RV = 2  # a szűrőszabályok verziója: növelésével a mentett hírek újra ellenőrződnek
+RV = 3  # a szűrőszabályok verziója: növelésével a mentett hírek újra ellenőrződnek
 
 
 def recheck(items):
-    """A mentett híreket az aktuális szabályokkal újraellenőrzi: a már nem releváns hírt elrejti (hid), a fordítási hibákat javítja."""
+    """A mentett híreket az aktuális szabályokkal újraellenőrzi. A nem releváns hírt elrejti (hid + hw: az ok), a szabályok
+    enyhítésekor a szűrő által elrejtett hír visszakerül. A fordítási hibákat is javítja."""
     for it in items:
-        if it.get("hid"):
-            continue
-        for k in ("title", "sum"):
-            it[k] = esc(fix_tr(html.unescape(it[k]))) if it.get("tr") else it[k]
+        if it.get("hid") and not it.get("hw"):
+            if it.get("rv") == 2 and it["t"] == "Geopolitika" and not it.get("mi") and SRC_BASE.get(it["src"][1], "x") is None:
+                it["hw"] = "geo"  # a korábbi (szigorúbb) szűrő rejtette el
+            else:
+                continue  # összefűzés vagy elavult előzetes: így marad
+        if not it.get("hid"):
+            for k in ("title", "sum"):
+                it[k] = esc(fix_tr(html.unescape(it[k]))) if it.get("tr") else it[k]
         if it.get("rv") == RV or it.get("upd"):
             continue
         it["rv"] = RV
         orig = html.unescape(it.get("ot") or it["title"])
-        if BLOCK and BLOCK.search(orig + " " + html.unescape(it["sum"])):
-            it["hid"] = True
-        elif it["t"] == "Geopolitika" and SRC_BASE.get(it["src"][1], "x") is None and not is_geo(orig):
-            it["hid"] = True
+        full = orig + " " + html.unescape(it["sum"])
+        base = SRC_BASE.get(it["src"][1], "x")
+        why = None
+        if BLOCK and BLOCK.search(full):
+            why = "block"
+        elif it["t"] == "Geopolitika" and base is None and not is_geo(orig):
+            why = "geo"
+        elif base == "Kripto" and not CRYPTO_KW.search(full):
+            why = "crypto"
+        if why:
+            it["hid"], it["hw"] = True, why
+        elif it.get("hw"):
+            it.pop("hid", None)
+            it.pop("hw", None)
     return items
 
 
