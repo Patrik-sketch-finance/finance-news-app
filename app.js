@@ -1,12 +1,12 @@
 var A=["SP500","Nasdaq","Arany","DXY","WTI","BTC"],TF=1,DAY=0,CUR=0,AS=0,SS=0,LA=-1,EV=1,SCN="in_line",REAL=null,RMSG="",AUTO=false,NEWS=false,TN=["1 óra","1 nap","1 hét"],RK=["","Alacsony","Közepes","Magas"],$=function(x){return document.getElementById(x)};
-var N=[],BO=0,TY=["Makro","Vállalati","Geopolitika","Kripto","AI"],DONE={},ARCH={},DAYS={};
+var N=[],BO=0,TY=["Makro","Vállalati","Geopolitika","Kripto","AI"],DONE={},ARCH={},DAYS={},OPEN={};
 function ens(){}
 var T0=new Date();T0.setHours(0,0,0,0);var VM=new Date(T0.getFullYear(),T0.getMonth(),1);
 function ad(o){return new Date(T0.getFullYear(),T0.getMonth(),T0.getDate()+o)}
 function dt(o,s){return ad(o).toLocaleDateString("hu-HU",s?{month:"short",day:"numeric",weekday:"short"}:{year:"numeric",month:"long",day:"numeric",weekday:"long"})}
 function rl(o){return {"0":"Ma","1":"Holnap","2":"Holnapután","-1":"Tegnap","-2":"Tegnapelőtt"}[o]||""}
 function rb(r){return '<em class="rk r'+r+'">'+RK[r]+'</em>'}
-function byDay(o){ens(o);var r=[];N.forEach(function(n,i){if(n.d==o)r.push(i)});return r.sort(function(a,b){return N[b].rk-N[a].rk||N[a].time.localeCompare(N[b].time)})}
+function byDay(o){ens(o);var r=[];N.forEach(function(n,i){if(n.d==o)r.push(i)});return r.sort(function(a,b){return N[b].rk-N[a].rk||N[b].time.localeCompare(N[a].time)})}
 function sc(v,k,i){return k==1?v:k==0?Math.round(v*4)/10:Math.round((v*1.7+((i%3)-1)*0.3)*10)/10}
 function pc(v){return (v>0?"+":"")+v.toFixed(1).replace(".",",")+"%"}
 function cls(v){return v>0?"up":v<0?"dn":""}
@@ -161,8 +161,17 @@ viewBar();anRender();
 var ids=byDay(DAY),tp=ids.length?N[ids[0]]:null,h='<h2 class="dt">'+(rl(DAY)?rl(DAY)+' · ':'')+dt(DAY)+'</h2>';
 if(!NEWS)h+='<p class="note">Hírek betöltése…</p>';else if(!N.length)h+='<p class="note">Még nincs gyűjtött hír. Az első sikeres hírgyűjtés után jelennek meg.</p>';
 var it=function(i){var n=N[i],tp=i==ids[0];return '<button class="item'+(tp?' feat':'')+' k'+n.rk+'" aria-current="'+(CUR==i)+'" onclick="pick('+i+')"><span>'+(tp?'<strong class="top">Legfontosabb hír</strong> · ':'')+n.time+' '+rb(n.rk)+'</span><b>'+n.title+'</b></button>'};
-TY.forEach(function(t){h+='<h3>'+(t=="AI"?"AI hírek":t)+'</h3>'+(ids.filter(function(i){return N[i].t==t}).map(it).join("")||'<p class="note">Nincs jelentős hír.</p>')});
-var ot=ids.filter(function(i){return TY.indexOf(N[i].t)<0});if(ot.length)h+='<h3>Egyéb fontos hírek</h3>'+ot.map(it).join("");
+var byT=function(a,b){return N[b].time>N[a].time?1:N[b].time<N[a].time?-1:0};
+var grp=function(key,list){if(!list.length)return '<p class="note">Nincs jelentős hír.</p>';
+var top=list.slice().sort(function(a,b){return N[b].rk-N[a].rk||byT(a,b)}).slice(0,4),
+rest=list.filter(function(i){return top.indexOf(i)<0}).sort(byT),
+ft=top.indexOf(ids[0])>=0?[ids[0]]:[],
+shown=ft.concat(top.filter(function(i){return ft.indexOf(i)<0}).sort(byT)),
+k=DAY+"|"+key,open=OPEN[k]||rest.indexOf(CUR)>=0;
+return shown.map(it).join("")+(rest.length?'<details class="more"'+(open?' open':'')+' ontoggle="OPEN[\''+k+'\']=this.open"><summary>Összes hír megtekintése (+'+rest.length+')</summary>'+rest.map(it).join("")+'</details>':'')};
+var cnt=function(list){return list.length>4?' <span class="cnt">('+list.length+')</span>':''};
+TY.forEach(function(t){var l=ids.filter(function(i){return N[i].t==t});h+='<h3>'+(t=="AI"?"AI hírek":t)+cnt(l)+'</h3>'+grp(t,l)});
+var ot=ids.filter(function(i){return TY.indexOf(N[i].t)<0});if(ot.length)h+='<h3>Egyéb fontos hírek'+cnt(ot)+'</h3>'+grp("Egyéb",ot);
 $("day").innerHTML=h;
 var f=VM.getFullYear(),m=VM.getMonth(),lead=(new Date(f,m,1).getDay()+6)%7,nd=new Date(f,m+1,0).getDate(),o,l;
 h='<div class="calh"><b>'+VM.toLocaleDateString("hu-HU",{year:"numeric",month:"long"})+'</b><div class="seg"><button onclick="mv(-1)" aria-label="Előző hónap">‹</button><button onclick="goDay(0)">Ma</button><button onclick="mv(1)" aria-label="Következő hónap">›</button></div></div><div class="grid">';

@@ -79,3 +79,6 @@ main.an #an{display:block}
 .an-up{color:var(--up)}.an-dn{color:var(--dn)}
 .chg{display:grid;grid-template-columns:56px 1fr;gap:2px 10px;padding:6px 0;border-bottom:1px solid var(--ln)}
 td small{display:block;color:var(--mu);font-size:12px;max-width:340px;white-space:normal;text-align:left}
+.more summary{cursor:pointer;font-size:14px;color:var(--ac);font-weight:500;margin:4px 0 8px}
+.more[open]>summary{margin-bottom:8px}
+.cnt{color:var(--mu);font-weight:400;font-size:13px}
