@@ -53,6 +53,12 @@ jobs:
           FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
         run: python collect.py --start 2015-01-01 --out build
 
+      - name: Gazdasági naptár (közelgő események)
+        if: github.event_name == 'workflow_dispatch' || github.event.schedule == '30 21 * * 1-5'
+        env:
+          FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
+        run: python econ_calendar.py --out data/calendar.json
+
       - name: Hírek gyűjtése (ingyenes RSS)
         if: github.event_name == 'workflow_dispatch' || github.event.schedule == '15 * * * *'
         run: python news.py --out data/news.json
