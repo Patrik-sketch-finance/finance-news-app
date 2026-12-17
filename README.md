@@ -53,6 +53,14 @@ Az oldal egy ingyenes GitHub Pages weboldalként fut, az adatot (CPI/NFP histori
 - **Megtörtént esemény frissítése:** ha egy várt esemény (CPI, NFP, PPI, GDP, PCE, Fed-döntés) hivatalos adata megjelent, az előzetes hír frissül: megjelenik a „Megjelent" adat, és a hír alatt a tényleges piaci reakció (1 óra, eddig, 1 nap; 5 perces árakból, a megjelenés időpontjától). A reakció 26 óráig frissül, utána végleges. Az árfolyam-letöltés csak az utolsó 5 napra működik, ezért régebbi hírekhez nem készül utólag reakció.
 - **CPI és NFP hírek** a valós historikus reakciókhoz kötődnek (a hír alatt megjelenik a „Valós historikus reakciók" rész).
 
+## Gazdasági naptár (előre látható események)
+A fontos amerikai makroadatok (Fed-döntés, CPI, NFP, **PPI**, PCE, GDP, kiskereskedelmi forgalom, heti munkanélküli-igénylések stb.) a megjelenésük előtt is látszanak a hírek között („Várható: …"), a saját napjukon, a Makro csoportban.
+- **Honnan:** az `econ_calendar.py` a FRED ingyenes kiadási naptárából olvassa a következő 3 hét időpontjait (hétköznap esténként frissül, a FRED-kulcsot használja). Az időpontot magyar időre váltja.
+- **Fontosság:** az `EVENTS` listában szerkeszthető (alapból Magas: Fed-döntés, CPI, NFP, PPI, PCE, GDP; Közepes: kiskereskedelem, munkanélküli-igénylések, JOLTS; Alacsony: ipari termelés, lakásépítés, Michigani bizalom).
+- **Előzetes elemzések:** ha a sajtóban megjelent az eseményhez tartozó előzetes cikk (várakozások), a szkript a naptári hír alá fűzi „Sajtó előzetes" néven, és a külön előzetes hírt elrejti, így nincs ismétlődés.
+- **Ha megjelent az adat:** a hír „Megjelent: …" címet kap, megjelenik a megjelent adat és a tényleges piaci reakció (CPI és NFP esetén a historikus statisztika is). Hivatalos eredményt automatikusan a BLS-csatornán (CPI, PPI, NFP) és a Fed-csatornán (kamatdöntés) talál; a többi esemény (pl. GDP, kiskereskedelem) a naptárban marad, az eredményt a forrásnál vagy a sajtócikkekben olvashatod.
+- **Korlát:** konszenzus (várt érték) ingyenesen nincs, ezt csak a sajtó előzetesekből lehet látni, ha megjelennek. Ha a naplóban „nem találtam a FRED-ben" üzenet jelenik meg egy eseményre, annak a kiadásnak a neve megváltozott, szólj, és javítom.
+
 ## Elemzői várakozások
 Az oldal tetején a „Hírek / Elemzői várakozások" kapcsolóval érhető el.
 - **Kit követ:** az `analysts_watchlist.json` listája (nagybankok, nagy alapkezelők (BlackRock, Vanguard, State Street, Fidelity, PIMCO, Schwab stb.) és néhány ismert stratéga). A lista szabadon szerkeszthető: új elemzőt a `name`, `org` és `aliases` (a hírcímekben keresett nevek) megadásával veheted fel. A személyek szerepkörét ellenőrizd, mert változhat.
@@ -61,6 +69,7 @@ Az oldal tetején a „Hírek / Elemzői várakozások" kapcsolóval érhető el
 - **Ismétlődések:** ugyanaz az elemző ugyanarra az eszközre és időtávra egyetlen sorban szerepel, akárhány cikk írja le. Ha egy célár időtáv nélkül és időtávval is megjelenik ugyanazzal az értékkel (±0,5%), egyesül. Az oldal a korábban mentett adatból is kiszűri az ilyen duplikátumokat.
 - **Fordítás:** a címek ingyenes gépi fordítással (Google, hiba esetén MyMemory) magyarra fordítódnak, a fordítás hibája nem állítja meg a futást. Az eredeti cím a forráslink fölé víve olvasható.
 - **Változáskövetés:** elemző + eszköz + időtáv szerint tárolja az aktuális várakozást. Ha valaki másik értéket mond, az előzőt megőrzi, rögzíti a változás napját, és az oldalon a „Legutóbbi változások" listában és a táblázatban „Frissült" jelzéssel megjelenik (előző → új érték, százalékos eltérés, forráslink). A régebbi állítások nem írják felül az újabbat.
+- **Téves hozzárendelés kiszűrése:** ha ugyanaz a cikk ugyanazt az értéket több elemzőnek is betenné, de csak az egyik neve szerepel a címben, a többiektől a szkript eltávolítja (a kivonatban futólag említett elemzőt tévesen rendelné hozzá).
 - **Összesítés:** eszközönként és időtávonként a medián és a tartomány, és ha van utolsó ár (SP500, arany, Bitcoin, WTI), a medián eltérése tőle.
 - **Korlát (fontos):** a kinyerés szabályalapú, csak a hírcímekre és kivonatokra támaszkodik, ezért téves lehet (rossz szám, rossz időtáv, félreértett mondat). Ezért minden sor alatt látszik az eredeti cím és a forráslink. Csak azt rögzíti, ami konkrét számként szerepel a címben vagy a kivonatban és az elemző neve ugyanabban a mondatban van.
 

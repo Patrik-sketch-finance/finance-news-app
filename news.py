@@ -417,6 +417,8 @@ def recheck(items):
     """A mentett híreket az aktuális szabályokkal újraellenőrzi. A nem releváns hírt elrejti (hid + hw: az ok), a szabályok
     enyhítésekor a szűrő által elrejtett hír visszakerül. A fordítási hibákat is javítja."""
     for it in items:
+        if it.get("hw") == "cal":
+            continue  # a naptári esemény mellé fűzött előzetes: így marad
         if it.get("hid") and not it.get("hw"):
             if it.get("rv") == 2 and it["t"] == "Geopolitika" and not it.get("mi") and SRC_BASE.get(it["src"][1], "x") is None:
                 it["hw"] = "geo"  # a korábbi (szigorúbb) szűrő rejtette el
@@ -440,7 +442,7 @@ def recheck(items):
             why = "crypto"
         if why:
             it["hid"], it["hw"] = True, why
-        elif it.get("hw"):
+        elif it.get("hw") in ("geo", "crypto", "block"):
             it.pop("hid", None)
             it.pop("hw", None)
     return items
@@ -483,6 +485,47 @@ def link_releases(items, max_gap_days=7):
             if not main_p["title"].startswith("Megjelent: "):
                 main_p["title"] = "Megjelent: " + r["title"]
             r["hid"], r["mi"] = True, main_p["id"]
+    return items
+
+
+def inject_calendar(items, cal, now):
+    """A gazdasági naptár közelgő eseményeit előzetes hírként beteszi (Várható: ...), a meglévőket frissíti."""
+    byid = {i["id"]: i for i in items}
+    for e in (cal or {}).get("events", []):
+        ts = iso(e["utc"])
+        if not (now - timedelta(hours=36) <= ts <= now + timedelta(days=14)):
+            continue
+        iid = hashlib.sha1(f"cal|{e['key']}|{e['d']}".encode()).hexdigest()[:12]
+        title = ("Várható: " + e["name"]) if ts > now else (e["name"] + " (megjelent)")
+        it = byid.get(iid)
+        if it is None:
+            it = {"id": iid, "ts": (ts - timedelta(hours=1)).isoformat(), "off": False, "evk": e["key"], "d": e["d"], "time": e["time"],
+                  "t": "Makro", "rk": e["imp"], "score": 10, "title": title, "sum": e["sum"], "src": [e["url"], "Hivatalos naptár", "angol"],
+                  "st": [], "tr": True, "pf": 1, "sf": 1, "cal": True, "conf": "Gazdasági naptár", "rv": RV}
+            if e["key"] in EVS:
+                it["evs"] = EVS[e["key"]]
+            items.append(it)
+            byid[iid] = it
+        elif not it.get("upd"):
+            it.update({"title": title, "d": e["d"], "time": e["time"], "rk": e["imp"], "sum": e["sum"]})
+    return items
+
+
+def attach_previews(items):
+    """A naptári eseményhez a sajtó előzetes cikkét (várakozások) hozzáfűzi, a külön megjelenő előzetest elrejti."""
+    for c in items:
+        if not c.get("cal") or c.get("upd") or c.get("hid"):
+            continue
+        t0 = iso(c["ts"]) + timedelta(hours=1)
+        cands = [p for p in items if p is not c and not p.get("hid") and not p.get("off") and not p.get("cal") and p.get("tr")
+                 and p.get("evk") == c["evk"] and t0 - timedelta(days=5) <= iso(p["ts"]) <= t0 + timedelta(hours=1)]
+        if not cands:
+            continue
+        best = max(cands, key=lambda x: x["score"])
+        if best["score"] > (c.get("pv") or {}).get("score", -1):
+            c["pv"] = {"title": best["title"], "sum": best["sum"], "src": best["src"], "score": best["score"]}
+        for p in cands:
+            p["hid"], p["hw"] = True, "cal"
     return items
 
 
@@ -560,7 +603,7 @@ def compute_rx(df, it, now):
 def add_rx(items, now, download=download_intraday, limit=30):
     need = []
     for it in items:
-        if it.get("hid") or it["rk"] < 2 or (it.get("rx") or {}).get("final"):
+        if it.get("hid") or it["rk"] < 2 or (it.get("rx") or {}).get("final") or (it.get("cal") and not it.get("upd")):
             continue
         t0 = iso(it["upd"]["ts"] if it.get("upd") else it["ts"])
         if timedelta(0) <= now - t0 < timedelta(days=4):
@@ -619,12 +662,15 @@ def main():
     known = {i["id"] for i in old}
     fresh = [i for i in new if i["id"] not in known]
     items = merge(old, new)
+    calp = out.parent / "calendar.json"
+    inject_calendar(items, json.loads(calp.read_text(encoding="utf-8")) if calp.exists() else None, now)
     enrich_from_pages(items, now)
     if not a.no_translate:
         try:
             translate_items(items, make_translator())
         except Exception as e:
             print("Figyelem: a fordító nem érhető el, a hírek angolul maradnak:", e)
+    attach_previews(items)
     recheck(items)
     items = link_releases(items)
     if not a.no_reaction:

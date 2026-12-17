@@ -63,7 +63,7 @@ function loadFile(inp){var f=inp.files[0];if(!f)return;var r=new FileReader();r.
 function setReal(t){try{var j=JSON.parse(t);if(!j.stats||!j.events)throw 0;REAL=j;RMSG="";try{localStorage.setItem("real",t)}catch(e){}}catch(e){RMSG="Hibás fájl: a collect.py által készített page_data.json kell."}render()}
 function clearReal(){REAL=null;RMSG="";try{localStorage.removeItem("real")}catch(e){}render()}
 function ky(f,m,d){return f+"-"+("0"+(m+1)).slice(-2)+"-"+("0"+d).slice(-2)}
-function cv(x){var p=x.d.split("-");return {id:x.id,d:Math.round((new Date(+p[0],+p[1]-1,+p[2])-T0)/864e5),rk:x.rk,t:x.t,time:x.time,title:x.title,ot:x.ot,tr:x.tr,sum:x.sum,src:x.src,conf:x.conf||"",imp:null,st:x.st||[],evs:x.evs,upd:x.upd,rx:x.rx}}
+function cv(x){var p=x.d.split("-");return {id:x.id,d:Math.round((new Date(+p[0],+p[1]-1,+p[2])-T0)/864e5),rk:x.rk,t:x.t,time:x.time,title:x.title,ot:x.ot,tr:x.tr,sum:x.sum,src:x.src,conf:x.conf||"",imp:null,st:x.st||[],evs:x.evs,upd:x.upd,rx:x.rx,pv:x.pv,cal:x.cal}}
 function loadArch(ym){if(ARCH[ym])return;ARCH[ym]=1;fetch("data/archive/"+ym+".json",{cache:"no-store"}).then(function(r){return r.ok?r.json():null}).then(function(j){if(!j||!j.items)return;var have={};N.forEach(function(n){have[n.id]=1});j.items.filter(function(x){return !x.hid&&!have[x.id]}).forEach(function(x){N.push(cv(x))});if(CUR<0){var ids=byDay(DAY);CUR=ids.length?ids[0]:-1}render()}).catch(function(){})}
 function rxRow(name,x){return '<tr><td>'+name+'</td>'+["h1","now","d1"].map(function(k){return '<td class="'+cls(x[k])+'">'+f2(x[k])+'</td>'}).join("")+'</tr>'}
 function rxBox(n){var r=n.rx;if(!r)return"";
@@ -90,9 +90,10 @@ h+='<text x="'+L+'" y="'+(H-6)+'">−2 óra</text><text x="'+ex+'" y="'+(H-6)+'"
 return h+'<p class="note">Valós 5 perces árakból készült, '+d.bar+' perces gyertyák. A kék függőleges vonal a hír (vagy a megjelent adat) időpontja, a szaggatott vízszintes vonal az akkori ár. A zárt piaci időszakok kimaradnak.</p>'}
 function lnk(s){return '<a href="'+s[0]+'" target="_blank" rel="noopener noreferrer">'+s[1]+' ↗</a>'}
 function headHtml(n){
+var pvh=n.pv?'<p><b>Sajtó előzetes:</b> '+n.pv.title+'. '+n.pv.sum+' <span>('+lnk(n.pv.src)+')</span></p>':'';
 var h='<span class="tag">'+n.t+' · '+(rl(n.d)?rl(n.d)+' · ':'')+dt(n.d,1)+' · '+n.time+'</span> '+rb(n.rk)+'<h2>'+n.title+'</h2>';
-if(n.upd){h+='<p><b>Előzetes várakozás:</b> '+n.sum.split("§").join(" ")+'</p><p><b>Megjelent ('+n.upd.d+' '+n.upd.time+'):</b> '+n.upd.sum+'</p><p class="src">Előzetes forrás: '+lnk(n.src)+' · Megjelent adat: '+lnk(n.upd.src)+' <span>('+n.src[2]+' nyelvű)</span></p>'}
-else h+=(n.sum==n.title?'<p class="note">A forrás ehhez a hírhez nem adott leírást.</p>':sm(n.sum))+'<p class="src">Forrás: '+lnk(n.src)+' <span>('+n.src[2]+' nyelvű)</span></p>';
+if(n.upd){h+='<p><b>Előzetes várakozás:</b> '+n.sum.split("§").join(" ")+'</p><p><b>Megjelent ('+n.upd.d+' '+n.upd.time+'):</b> '+n.upd.sum+'</p><p class="src">Előzetes forrás: '+lnk(n.src)+' · Megjelent adat: '+lnk(n.upd.src)+' <span>('+n.src[2]+' nyelvű)</span></p>'+pvh}
+else h+=pvh+(n.sum==n.title?'<p class="note">A forrás ehhez a hírhez nem adott leírást.</p>':sm(n.sum))+'<p class="src">Forrás: '+lnk(n.src)+' <span>('+n.src[2]+' nyelvű)</span></p>';
 if(n.tr)h+='<p class="note">Automatikus gépi fordítás'+(n.ot?' (eredeti cím: '+n.ot+')':'')+'. A pontos tartalomért kattints a forrásra.</p>';
 return h}
 function plainDetail(n){

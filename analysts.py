@@ -249,6 +249,26 @@ def translate_titles(analysts, tr, limit=60):
             v["hu"] = cache[t]
 
 
+def dedupe_across(out, watch):
+    """Ha ugyanaz a cikk ugyanazt az állítást több elemzőnek is betenné, csak annak marad, akinek a neve a címben szerepel
+    (a kivonatban említett, de a címben nem szereplő elemzőt a szkript tévesen rendelte hozzá)."""
+    alias = {a["id"]: a["aliases"] for a in watch["analysts"]}
+    groups = {}
+    for a in out:
+        for v in a["views"]:
+            groups.setdefault((v.get("kind", "target"), v["asset"], v["url"], v["value"]), []).append((a, v))
+    for lst in groups.values():
+        if len(lst) < 2:
+            continue
+        title = html.unescape(lst[0][1]["title"]).lower()
+        intitle = {id(v) for a, v in lst if any(re.search(r"\b" + re.escape(x.lower()) + r"\b", title) for x in alias[a["id"]])}
+        if intitle and len(intitle) < len(lst):
+            for a, v in lst:
+                if id(v) not in intitle:
+                    a["views"].remove(v)
+    return out
+
+
 def run(watch, now, url_fn=google_url, old=None, translate=True):
     old = {a["id"]: a for a in (old or {}).get("analysts", [])}
     out = []
@@ -258,6 +278,7 @@ def run(watch, now, url_fn=google_url, old=None, translate=True):
         views = tidy(apply_statements(list(prev.get("views", [])), fetch_statements(a, url_fn, now)))
         views = [v for v in views if v["d"] >= cutoff]
         out.append({"id": a["id"], "name": a["name"], "org": a["org"], "views": sorted(views, key=lambda v: (v["kind"], v["asset"], v["horizon"]))})
+    dedupe_across(out, watch)
     if translate:
         try:
             sys.path.insert(0, str(Path(__file__).resolve().parent))
