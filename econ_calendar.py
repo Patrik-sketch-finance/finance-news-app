@@ -1,10 +1,15 @@
 #!/usr/bin/env python3
 """
-Piaci hírek app – gazdasági naptár v0.1
+Piaci hírek app – gazdasági naptár v0.2
 
-Az amerikai makroadatok közelgő kiadási időpontjait gyűjti a FRED-ből (ingyenes kulcs), hogy a hírek már a megjelenés előtt
-látszódjanak (pl. a PPI is előre). A news.py ezeket előzetes hírként (Várható: ...) teszi a napi nézetbe, és ha a hivatalos adat
-megjelent, frissíti a hírt a megjelent adattal és a piaci reakcióval.
+Az amerikai makroadatok közelgő kiadási időpontjait gyűjti, hogy a hírek már a megjelenés előtt látszódjanak (pl. a PPI is előre).
+A news.py ezeket előzetes hírként (Várható: ...) teszi a napi nézetbe, és ha a hivatalos adat megjelent, frissíti a hírt
+a megjelent adattal és a piaci reakcióval.
+
+Források:
+  - a legtöbb eseménynél a FRED kiadási naptára (ingyenes kulcs, FRED_API_KEY);
+  - a Fed kamatdöntéseinél a Fed hivatalos naptára (a FRED erre megbízhatatlan dátumokat ad).
+Minden eseménynél van egy hihetőségi ellenőrzés: ha a forrás a szokásosnál lényegesen több dátumot ad, az adat kimarad.
 
 Használat:  FRED_API_KEY=... python econ_calendar.py --out data/calendar.json
 A fontosság (imp: 3 Magas, 2 Közepes, 1 Alacsony) és a szövegek az EVENTS listában szerkeszthetők.
@@ -16,10 +21,15 @@ from zoneinfo import ZoneInfo
 
 FRED = "https://api.stlouisfed.org/fred"
 ET, LOCAL = ZoneInfo("America/New_York"), ZoneInfo("Europe/Budapest")
+# hihető dátumok maximális száma az időablakban (14 nap múlt + 21 nap jövő); ennél többet adó adat gyanús, és kimarad
+MAX_N = {"FOMC": 2, "CPI": 3, "NFP": 3, "PPI": 3, "PCE": 3, "GDP": 4, "RETAIL": 3, "CLAIMS": 6, "JOLTS": 3, "IP": 3, "HOUSING": 3, "UMICH": 4}
+# A Fed 2026-os kamatdöntési napjai (a bizottsági ülés második napja). A későbbi évek dátumait a Fed hivatalos oldaláról olvassuk ki.
+FOMC_2026 = ["2026-01-28", "2026-03-18", "2026-04-29", "2026-06-17", "2026-07-29", "2026-09-16", "2026-10-28", "2026-12-09"]
+FED_URL = "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm"
 
-# kulcs, a FRED kiadás nevére illesztett minta, fontosság, magyar név, időpont (ET), szöveg (Mi ez§Miért fontos§Mire figyelj), hivatalos oldal
+# kulcs, a FRED kiadás nevére illesztett minta (None: nem a FRED-ből), fontosság, magyar név, időpont (ET), szöveg (Mi ez§Miért fontos§Mire figyelj), hivatalos oldal
 EVENTS = [
-    ("FOMC", r"^FOMC Press Release$", 3, "Fed kamatdöntés (FOMC)", "14:00",
+    ("FOMC", None, 3, "Fed kamatdöntés (FOMC)", "14:00",
      "A Fed kamatdöntő bizottsága bejelenti a döntést az irányadó kamatról.§A kamat minden eszközosztályra hat. Ha a döntés vagy a hangnem szigorúbb a vártnál, a dollár és a hozamok emelkedhetnek, a részvények, az arany és a kripto gyengülhetnek.§A döntés szövegét, az egyhangúságot és a sajtótájékoztatót.",
      "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm"),
     ("CPI", r"^Consumer Price Index$", 3, "Fogyasztói árindex (CPI)", "08:30",
@@ -56,6 +66,7 @@ EVENTS = [
      "A lakosság hangulatát és inflációs várakozásait mérő felmérés.§Az inflációs várakozások a Fed egyik figyelt mutatója, a fogyasztói hangulat pedig a költekezést jelzi előre.§A hosszú távú inflációs várakozásokat.",
      "https://www.sca.isr.umich.edu/"),
 ]
+MONTHS = {m: i + 1 for i, m in enumerate(["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"])}
 
 
 def fred_get(path, key, **params):
@@ -66,29 +77,65 @@ def fred_get(path, key, **params):
     return r.json()
 
 
-def upcoming(key, today, days=21, getter=fred_get):
+def parse_fomc_html(html):
+    """A Fed kamatdöntési naptár oldalából kiolvassa a döntés napjait (az ülés második napja). Hiba esetén üres lista."""
+    text = re.sub(r"<[^>]+>", " ", html)
+    text = re.sub(r"&nbsp;|\s+", " ", text)
+    out = []
+    parts = re.split(r"(20\d\d)\s+FOMC Meetings", text)
+    for k in range(1, len(parts) - 1, 2):
+        year = int(parts[k])
+        for mon, d1, d2 in re.findall(r"\b(January|February|March|April|May|June|July|August|September|October|November|December)\s*(\d{1,2})(?:\s*[-–]\s*(\d{1,2}))?", parts[k + 1], re.I):
+            try:
+                out.append(date(year, MONTHS[mon.lower()], int(d2 or d1)).isoformat())
+            except ValueError:
+                pass
+    return sorted(set(out))
+
+
+def fomc_dates(fetch=None):
+    ds = set(FOMC_2026)
+    try:
+        if fetch is None:
+            import requests
+            fetch = lambda: requests.get(FED_URL, timeout=30, headers={"User-Agent": "Mozilla/5.0 (compatible; FinanceNewsApp/1.0)"}).text
+        ds |= set(parse_fomc_html(fetch()))
+    except Exception as e:
+        print("Figyelem: a Fed naptár oldala nem olvasható, csak a 2026-os kamatdöntési napokat használom:", str(e)[:120])
+    return sorted(ds)
+
+
+def to_event(k, imp, name, hhmm, text, url, dd):
+    h, m = map(int, hhmm.split(":"))
+    utc = datetime.combine(dd, dtime(h, m), tzinfo=ET).astimezone(timezone.utc)
+    loc = utc.astimezone(LOCAL)
+    return {"key": k, "name": name, "imp": imp, "utc": utc.isoformat(), "d": loc.strftime("%Y-%m-%d"), "time": loc.strftime("%H:%M"), "sum": text, "url": url}
+
+
+def upcoming(key, today, days=21, getter=fred_get, fomc=None, past=14):
+    lo, hi = today - timedelta(days=past), today + timedelta(days=days)
     rels = getter("releases", key).get("releases", [])
-    out, missing = [], []
+    out, missing, suspicious = [], [], []
     for k, pat, imp, name, hhmm, text, url in EVENTS:
-        r = next((x for x in rels if re.search(pat, x["name"], re.I)), None)
-        if not r:
-            missing.append(k)
-            continue
-        j = getter("release/dates", key, release_id=r["id"], realtime_start=today.isoformat(), realtime_end="9999-12-31",
-                   include_release_dates_with_no_data="true", sort_order="asc", limit=40)
-        h, m = map(int, hhmm.split(":"))
-        seen = set()
-        for d in j.get("release_dates", []):
-            dd = date.fromisoformat(d["date"])
-            if not (today - timedelta(days=1) <= dd <= today + timedelta(days=days)) or dd in seen:
+        if pat is None:  # kamatdöntés: a Fed hivatalos naptárából
+            dates = {date.fromisoformat(d) for d in (fomc if fomc is not None else fomc_dates())}
+        else:
+            r = next((x for x in rels if re.search(pat, x["name"], re.I)), None)
+            if not r:
+                missing.append(k)
                 continue
-            seen.add(dd)
-            utc = datetime.combine(dd, dtime(h, m), tzinfo=ET).astimezone(timezone.utc)
-            loc = utc.astimezone(LOCAL)
-            out.append({"key": k, "name": name, "imp": imp, "utc": utc.isoformat(), "d": loc.strftime("%Y-%m-%d"),
-                        "time": loc.strftime("%H:%M"), "sum": text, "url": url})
+            j = getter("release/dates", key, release_id=r["id"], realtime_start=lo.isoformat(), realtime_end="9999-12-31",
+                       include_release_dates_with_no_data="true", sort_order="asc", limit=60)
+            dates = {date.fromisoformat(d["date"]) for d in j.get("release_dates", [])}
+        dates = sorted(d for d in dates if lo <= d <= hi)
+        if len(dates) > MAX_N[k]:
+            suspicious.append(f"{k} ({len(dates)} dátum)")  # pl. minden napra adott dátum: nem hihető
+            continue
+        out += [to_event(k, imp, name, hhmm, text, url, d) for d in dates]
     if missing:
         print("Figyelem: ezeket a kiadásokat nem találtam a FRED-ben (a név megváltozhatott):", ", ".join(missing))
+    if suspicious:
+        print("Figyelem: ezeknél a naptár gyanús (túl sok dátum), ezek kimaradnak:", ", ".join(suspicious))
     return sorted(out, key=lambda e: e["utc"])
 
 
@@ -101,7 +148,7 @@ def main():
     ev = upcoming(key, date.today(), a.days)
     out = Path(a.out); out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps({"generated": datetime.now(LOCAL).strftime("%Y-%m-%d %H:%M"), "events": ev}, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-    print(f"{len(ev)} közelgő esemény → {out}")
+    print(f"{len(ev)} esemény → {out}")
 
 
 if __name__ == "__main__":

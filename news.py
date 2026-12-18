@@ -508,6 +508,9 @@ def inject_calendar(items, cal, now):
             byid[iid] = it
         elif not it.get("upd"):
             it.update({"title": title, "d": e["d"], "time": e["time"], "rk": e["imp"], "sum": e["sum"]})
+    if cal and "events" in cal:  # a naptárban már nem szereplő (korábban téves) naptári hírek eltávolítása
+        valid = {hashlib.sha1(f"cal|{e['key']}|{e['d']}".encode()).hexdigest()[:12] for e in cal["events"]}
+        items[:] = [i for i in items if not (i.get("cal") and not i.get("upd") and i["id"] not in valid)]
     return items
 
 
@@ -638,9 +641,11 @@ def archive_older(items, base_dir):
                                 ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
 
 
-def update_days(items, path):
-    """Napi összesítő: dátum → a legfontosabb hír fontossága (a naptár jelöléséhez)."""
+def update_days(items, path, cut="0000-00-00"):
+    """Napi összesítő: dátum → a legfontosabb hír fontossága (a naptár jelöléséhez). A friss ablakot (cut dátumtól) minden futásnál
+    újraszámolja, így az elrejtett vagy törölt hírek jelölései eltűnnek."""
     days = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    days = {d: r for d, r in days.items() if d < cut}
     for it in items:
         if not it.get("hid"):
             days[it["d"]] = max(days.get(it["d"], 0), it["rk"])
@@ -679,7 +684,7 @@ def main():
     recent, older = [i for i in items if i["d"] >= cut], [i for i in items if i["d"] < cut]
     if older:
         archive_older(older, out.parent / "archive")
-    update_days(items, out.parent / "days.json")
+    update_days(items, out.parent / "days.json", cut)
     out.write_text(json.dumps({"generated": now.astimezone(LOCAL).strftime("%Y-%m-%d %H:%M"), "items": recent},
                               ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     vis = [i for i in recent if not i.get("hid")]
