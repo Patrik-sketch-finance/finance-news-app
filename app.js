@@ -65,6 +65,9 @@ function clearReal(){REAL=null;RMSG="";try{localStorage.removeItem("real")}catch
 function ky(f,m,d){return f+"-"+("0"+(m+1)).slice(-2)+"-"+("0"+d).slice(-2)}
 function cv(x){var p=x.d.split("-");return {id:x.id,d:Math.round((new Date(+p[0],+p[1]-1,+p[2])-T0)/864e5),rk:x.rk,t:x.t,time:x.time,title:x.title,ot:x.ot,tr:x.tr,sum:x.sum,src:x.src,conf:x.conf||"",imp:null,st:x.st||[],evs:x.evs,upd:x.upd,rx:x.rx,pv:x.pv,cal:x.cal}}
 function loadArch(ym){if(ARCH[ym])return;ARCH[ym]=1;fetch("data/archive/"+ym+".json",{cache:"no-store"}).then(function(r){return r.ok?r.json():null}).then(function(j){if(!j||!j.items)return;var have={};N.forEach(function(n){have[n.id]=1});j.items.filter(function(x){return !x.hid&&!have[x.id]}).forEach(function(x){N.push(cv(x))});if(CUR<0){var ids=byDay(DAY);CUR=ids.length?ids[0]:-1}render()}).catch(function(){})}
+function rxs(n){var r=n.rx&&n.rx.a;if(!r)return'';var l=[];A.forEach(function(a){var x=r[a];if(!x)return;var v=x.d1!=null?x.d1:x.now!=null?x.now:x.h1;if(v!=null)l.push([a,v])});
+l.sort(function(p,q){return Math.abs(q[1])-Math.abs(p[1])});l=l.slice(0,3);
+return l.length?'<span class="rxs">Mért mozgás: '+l.map(function(p){return p[0]+' <b class="'+cls(p[1])+'">'+f2(p[1])+'</b>'}).join(' · ')+'</span>':''}
 function rxRow(name,x){return '<tr><td>'+name+'</td>'+["h1","now","d1"].map(function(k){return '<td class="'+cls(x[k])+'">'+f2(x[k])+'</td>'}).join("")+'</tr>'}
 function rxBox(n){var r=n.rx;if(!r)return"";
 var h='<h3>Tényleges piaci reakció a hír megjelenése óta</h3><div class="tw"><table><tr><th>Eszköz</th><th>1 óra</th><th>Eddig</th><th>1 nap</th></tr>';
@@ -161,7 +164,7 @@ function render(){
 viewBar();anRender();
 var ids=byDay(DAY),tp=ids.length?N[ids[0]]:null,h='<h2 class="dt">'+(rl(DAY)?rl(DAY)+' · ':'')+dt(DAY)+'</h2>';
 if(!NEWS)h+='<p class="note">Hírek betöltése…</p>';else if(!N.length)h+='<p class="note">Még nincs gyűjtött hír. Az első sikeres hírgyűjtés után jelennek meg.</p>';
-var it=function(i){var n=N[i],tp=i==ids[0];return '<button class="item'+(tp?' feat':'')+' k'+n.rk+'" aria-current="'+(CUR==i)+'" onclick="pick('+i+')"><span>'+(tp?'<strong class="top">Legfontosabb hír</strong> · ':'')+n.time+' '+rb(n.rk)+'</span><b>'+n.title+'</b></button>'};
+var it=function(i){var n=N[i],tp=i==ids[0];return '<button class="item'+(tp?' feat':'')+' k'+n.rk+'" aria-current="'+(CUR==i)+'" onclick="pick('+i+')"><span>'+(tp?'<strong class="top">Legfontosabb hír</strong> · ':'')+n.time+' '+rb(n.rk)+'</span><b>'+n.title+'</b>'+rxs(n)+'</button>'};
 var byT=function(a,b){return N[b].time>N[a].time?1:N[b].time<N[a].time?-1:0};
 var grp=function(key,list){if(!list.length)return '<p class="note">Nincs jelentős hír.</p>';
 var top=list.slice().sort(function(a,b){return N[b].rk-N[a].rk||byT(a,b)}).slice(0,4),

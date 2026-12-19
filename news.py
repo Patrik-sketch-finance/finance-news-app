@@ -536,11 +536,11 @@ ASSET_TK = {"SP500": "ES=F", "Nasdaq": "NQ=F", "Arany": "GC=F", "DXY": "DX-Y.NYB
 
 
 def download_intraday(tickers):
-    """5 perces árak az utolsó 5 napra (a yfinance csak ennyit ad ilyen felbontásban), előpiaci árakkal."""
+    """5 perces árak az utolsó 20 napra (a yfinance legfeljebb 60 napot ad ilyen felbontásban), előpiaci árakkal."""
     import pandas as pd
     import yfinance as yf
     tk = sorted(tickers)
-    df = yf.download(tk, period="5d", interval="5m", progress=False, auto_adjust=True, prepost=True)["Close"]
+    df = yf.download(tk, period="20d", interval="5m", progress=False, auto_adjust=True, prepost=True)["Close"]
     if isinstance(df, pd.Series):
         df = df.to_frame(tk[0])
     df.index = pd.to_datetime(df.index, utc=True)
@@ -555,7 +555,7 @@ def price_at(s, t, max_gap_h=72):
     return float(s.iloc[-1]), s.index[-1]
 
 
-def candles(s, t0, now, pre_h=2, target=24):
+def candles(s, t0, now, pre_h=2, target=16):
     """A hír körüli 5 perces árakból gyertyák: [nyitó, max, min, záró]; a hír előtti 2 órától legfeljebb a hír utáni 24 óráig."""
     import math
     start, end = t0 - timedelta(hours=pre_h), min(now, t0 + timedelta(hours=24))
@@ -593,7 +593,7 @@ def compute_rx(df, it, now):
             res[key] = None if p is None or i == i0 else round(100 * (p / p0 - 1), 2)
         if any(v is not None for v in res.values()):
             out["a" if name in ASSET_TK else "s"][name] = res
-            c = candles(s, t0, now) if it["rk"] >= 3 or it.get("upd") else None
+            c = candles(s, t0, now) if it["rk"] >= 2 or it.get("upd") else None
             if c:
                 c["p0"] = round(p0, 2)
                 out["c"][name] = c
@@ -603,18 +603,18 @@ def compute_rx(df, it, now):
     return out
 
 
-def add_rx(items, now, download=download_intraday, limit=30):
+def add_rx(items, now, download=download_intraday, limit=80):
     need = []
     for it in items:
-        if it.get("hid") or it["rk"] < 2 or (it.get("rx") or {}).get("final") or (it.get("cal") and not it.get("upd")):
+        if it.get("hid") or (it.get("rx") or {}).get("final") or (it.get("cal") and not it.get("upd")):
             continue
         t0 = iso(it["upd"]["ts"] if it.get("upd") else it["ts"])
-        if timedelta(0) <= now - t0 < timedelta(days=4):
+        if timedelta(0) <= now - t0 < timedelta(days=14):
             need.append(it)
-    need = sorted(need, key=lambda x: -x["score"])[:limit]
+    need = sorted(need, key=lambda x: (-x["rk"], -x["score"]))[:limit]
     if not need:
         return items
-    tk = set(ASSET_TK.values()) | {s[0] for it in need for s in it.get("st", [])}
+    tk = set(ASSET_TK.values()) | {s[0] for it in need for s in it.get("st", [])[:3]}
     try:
         df = download(tk)
     except Exception as e:
