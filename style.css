@@ -82,5 +82,3 @@ td small{display:block;color:var(--mu);font-size:12px;max-width:340px;white-spac
 .more summary{cursor:pointer;font-size:14px;color:var(--ac);font-weight:500;margin:4px 0 8px}
 .more[open]>summary{margin-bottom:8px}
 .cnt{color:var(--mu);font-weight:400;font-size:13px}
-.rxs{display:block;font-size:12px;color:var(--mu);margin-top:4px}
-.rxs b{font-weight:600}

@@ -29,7 +29,26 @@ EVENTS = {
     "CPI_HEADLINE": ("CPIAUCSL", "pct", 0.1),   # havi %-os változás, küszöb: 0,1 százalékpont
     "CPI_CORE":     ("CPILFESL", "pct", 0.1),
     "NFP":          ("PAYEMS",   "diff", 50.0), # havi változás ezer főben, küszöb: 50 ezer
+    "PPI_HEADLINE": ("PPIFIS",   "pct", 0.1),   # termelői árindex (végső kereslet), havi változás
+    "PPI_CORE":     ("PPIFES",   "pct", 0.1),   # termelői árindex étel és energia nélkül
+    "RETAIL":       ("RSAFS",    "pct", 0.3),   # kiskereskedelmi forgalom, havi változás
+    "PCE_HEADLINE": ("PCEPI",    "pct", 0.1),   # PCE-árindex, havi változás
+    "PCE_CORE":     ("PCEPILFE", "pct", 0.1),   # maginfláció (PCE), havi változás
+    "GDP":          ("A191RL1Q225SBEA", "val", 0.5),  # reál GDP negyedéves, éves ütemű növekedés (első becslés), küszöb: 0,5 százalékpont
 }
+# A Fed kamatdöntési napjai (a bizottsági ülés második napja). A reakciót a döntés napjának zárásától mérjük, a csoportot a célkamat változása adja.
+FOMC_DECISIONS = """2015-01-28 2015-03-18 2015-04-29 2015-06-17 2015-07-29 2015-09-17 2015-10-28 2015-12-16
+2016-01-27 2016-03-16 2016-04-27 2016-06-15 2016-07-27 2016-09-21 2016-11-02 2016-12-14
+2017-02-01 2017-03-15 2017-05-03 2017-06-14 2017-07-26 2017-09-20 2017-11-01 2017-12-13
+2018-01-31 2018-03-21 2018-05-02 2018-06-13 2018-08-01 2018-09-26 2018-11-08 2018-12-19
+2019-01-30 2019-03-20 2019-05-01 2019-06-19 2019-07-31 2019-09-18 2019-10-30 2019-12-11
+2020-01-29 2020-03-03 2020-03-15 2020-04-29 2020-06-10 2020-07-29 2020-09-16 2020-11-05 2020-12-16
+2021-01-27 2021-03-17 2021-04-28 2021-06-16 2021-07-28 2021-09-22 2021-11-03 2021-12-15
+2022-01-26 2022-03-16 2022-05-04 2022-06-15 2022-07-27 2022-09-21 2022-11-02 2022-12-14
+2023-02-01 2023-03-22 2023-05-03 2023-06-14 2023-07-26 2023-09-20 2023-11-01 2023-12-13
+2024-01-31 2024-03-20 2024-05-01 2024-06-12 2024-07-31 2024-09-18 2024-11-07 2024-12-18
+2025-01-29 2025-03-19 2025-05-07 2025-06-18 2025-07-30 2025-09-17 2025-10-29 2025-12-10
+2026-01-28 2026-03-18 2026-04-29 2026-06-17 2026-07-29 2026-09-16 2026-10-28 2026-12-09""".split()
 ASSETS = {"SP500": "^GSPC", "Nasdaq": "^IXIC", "Arany": "GC=F",
           "DXY": "DX-Y.NYB", "WTI": "CL=F", "BTC": "BTC-USD"}
 INTRADAY = {"SP500": "ES=F", "Nasdaq": "NQ=F", "Arany": "GC=F",
@@ -40,6 +59,10 @@ STOCKS = ['AAPL', 'ALB', 'AMAT', 'AMD', 'AMZN', 'ANET', 'ASML', 'AVGO', 'BAC', '
 
 
 # ---------- FRED ----------
+class FredError(Exception):
+    pass
+
+
 def fred_get(path, key, cache, **params):
     import requests
     ck = path + "|" + json.dumps(params, sort_keys=True)
@@ -50,7 +73,7 @@ def fred_get(path, key, cache, **params):
         if r.status_code == 429:
             time.sleep(5 * (attempt + 1)); continue
         if r.status_code != 200:  # a kulcsot szándékosan nem írjuk ki a hibaüzenetbe
-            raise SystemExit(f"FRED hiba ({r.status_code}): {r.text[:300]}")
+            raise FredError(f"FRED hiba ({r.status_code}): {r.text[:300]}")
         cache[ck] = r.json()
         time.sleep(0.6)  # udvarias tempó a rate limit miatt
         return cache[ck]
@@ -71,19 +94,44 @@ def as_of(series, kind, key, cache, d):
     j = fred_get("series/observations", key, cache, series_id=series, realtime_start=ds, realtime_end=ds,
                  sort_order="desc", limit=3, observation_start="2000-01-01")
     v = [float(o["value"]) for o in j["observations"] if o["value"] not in (".", "")]
+    if kind == "val":  # maga az érték (pl. GDP-növekedés), az előző érték a viszonyítási alap
+        return (v[0], v[1]) if len(v) >= 2 else None
     if len(v) < 3:
         return None
     f = (lambda a, b: 100 * (a / b - 1)) if kind == "pct" else (lambda a, b: a - b)
     return f(v[0], v[1]), f(v[1], v[2])
 
 
+def fomc_events(key, cache, start):
+    """Kamatdöntések: a csoportot a célkamat (felső határ) változása adja a döntés előtti és utáni érték különbségéből."""
+    j = fred_get("series/observations", key, cache, series_id="DFEDTARU", observation_start="2014-06-01")
+    s = pd.Series({pd.Timestamp(o["date"]): float(o["value"]) for o in j["observations"] if o["value"] not in (".", "")}).sort_index()
+    rows = []
+    for ds in FOMC_DECISIONS:
+        d = pd.Timestamp(ds)
+        if d < pd.Timestamp(start) or d > pd.Timestamp.now():
+            continue
+        b, a = s[:d - pd.Timedelta(days=1)], s[:d + pd.Timedelta(days=3)]
+        if not b.empty and not a.empty:
+            rows.append({"event": "FOMC", "date": d, "actual": float(a.iloc[-1]), "prev": float(b.iloc[-1]), "thr": 0.0})
+    return rows
+
+
 def build_events(key, start, cache):
+    """Eseményenként próbálkozik: ha egy sorozat azonosítója hibás vagy nem elérhető, az esemény kimarad, a többi nem."""
     rows = []
     for name, (series, kind, thr) in EVENTS.items():
-        for d in release_dates(series, key, cache, start):
-            res = as_of(series, kind, key, cache, d)
-            if res:
-                rows.append({"event": name, "date": d, "actual": res[0], "prev": res[1], "thr": thr})
+        try:
+            for d in release_dates(series, key, cache, start):
+                res = as_of(series, kind, key, cache, d)
+                if res:
+                    rows.append({"event": name, "date": d, "actual": res[0], "prev": res[1], "thr": thr})
+        except FredError as e:
+            print(f"Figyelem: {name} ({series}) kimarad: {str(e)[:160]}")
+    try:
+        rows += fomc_events(key, cache, start)
+    except FredError as e:
+        print("Figyelem: a kamatdöntések (FOMC) kimaradnak:", str(e)[:160])
     return pd.DataFrame(rows)
 
 
@@ -154,6 +202,7 @@ def add_surprise(ev, consensus_path):
     base = ev["consensus"].fillna(ev["prev"])
     ev["surprise"] = ev["actual"] - base
     ev["bucket"] = np.where(ev["surprise"] > ev["thr"], "pos", np.where(ev["surprise"] < -ev["thr"], "neg", "in_line"))
+    ev.loc[ev["event"] == "FOMC", "surprise_src"] = "kamatváltozás"  # a kamatdöntésnél a csoport a célkamat változása
     return ev
 
 

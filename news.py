@@ -181,10 +181,12 @@ EVENTS = [  # (kulcs, minta a címben)
     ("PPI", re.compile(r"producer price index|\bppi\b", re.I)),
     ("NFP", re.compile(r"employment situation|nonfarm payrolls|jobs report", re.I)),
     ("GDP", re.compile(r"gross domestic product|\bgdp\b", re.I)),
-    ("PCE", re.compile(r"personal consumption expenditures|\bpce\b", re.I)),
+    ("PCE", re.compile(r"personal consumption expenditures|personal income and outlays|\bpce\b", re.I)),
+    ("RETAIL", re.compile(r"retail sales", re.I)),
 ]
 FOMC_RELEASE = re.compile(r"fomc statement", re.I)  # hivatalos csatornán csak ez számít Fed-döntés kiadásnak
-EVS = {"CPI": ["CPI_HEADLINE", "CPI_CORE"], "NFP": ["NFP"]}  # ezekhez van valós historikus statisztika
+EVS = {"CPI": ["CPI_HEADLINE", "CPI_CORE"], "NFP": ["NFP"], "PPI": ["PPI_HEADLINE", "PPI_CORE"], "PCE": ["PCE_HEADLINE", "PCE_CORE"],
+       "GDP": ["GDP"], "RETAIL": ["RETAIL"], "FOMC": ["FOMC"]}  # ezekhez van valós historikus statisztika
 
 
 def event_key(title, official):
@@ -307,7 +309,7 @@ def build_items(feeds, now, hours=72):
                 "score": score(text, w), "title": esc(title), "sum": esc(shorten(summ or title)),
                 "src": [link, name, "angol"], "st": tickers(text, typ), "tr": False,
                 "conf": "Automatikus besorolás (kulcsszavak)"})
-            if evk in EVS:
+            if evk in EVS and (evk != "FOMC" or w == 2):  # kamatdöntési statisztika csak a hivatalos közleményhez
                 items[-1]["evs"] = EVS[evk]
     return items
 
@@ -606,6 +608,9 @@ def compute_rx(df, it, now):
 def add_rx(items, now, download=download_intraday, limit=80):
     need = []
     for it in items:
+        if it["rk"] < 2:  # az Alacsony híreknél nem mutatunk mért mozgást, ezért nem is számoljuk
+            it.pop("rx", None)
+            continue
         if it.get("hid") or (it.get("rx") or {}).get("final") or (it.get("cal") and not it.get("upd")):
             continue
         t0 = iso(it["upd"]["ts"] if it.get("upd") else it["ts"])

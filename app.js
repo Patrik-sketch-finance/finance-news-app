@@ -36,18 +36,19 @@ s+='<text x="'+L+'" y="'+(H-6)+'">esemény</text><text x="'+(W-R)+'" y="'+(H-6)+
 return s+'<p class="note">'+(ref?'Becsült árfolyam-menet: referenciaár ('+rsrc+') és a becsült hatás alapján. Záró: '+fp(f(e))+' ('+pc(e)+').':'Ehhez nincs referenciaár: add meg fent, és árfolyamot mutat. Addig a százalékos mozgás látszik ('+pc(e)+').')+'</p>'}
 function goDay(o){DAY=o;var d=ad(o);VM=new Date(d.getFullYear(),d.getMonth(),1);if(NEWS&&o<-13)loadArch(ky(d.getFullYear(),d.getMonth(),1).slice(0,7));var ids=byDay(o);CUR=ids.length?ids[0]:-1;render()}
 function mv(k){VM=new Date(VM.getFullYear(),VM.getMonth()+k,1);render()}
-var EL={"CPI_HEADLINE":"CPI főindex","CPI_CORE":"CPI maginfláció","NFP":"NFP"},SCL={"neg":"Alacsonyabb a vártnál","in_line":"Várt körüli","pos":"Magasabb a vártnál"};
+var EL={"CPI_HEADLINE":"CPI főindex","CPI_CORE":"CPI maginfláció","NFP":"NFP","PPI_HEADLINE":"PPI főindex","PPI_CORE":"PPI mag (étel és energia nélkül)","RETAIL":"Kiskereskedelmi forgalom","PCE_HEADLINE":"PCE főindex","PCE_CORE":"PCE maginfláció","GDP":"GDP","FOMC":"Fed-döntés"},SCL={"neg":"Alacsonyabb a vártnál","in_line":"Várt körüli","pos":"Magasabb a vártnál"},SCLF={"neg":"Kamatcsökkentés","in_line":"Változatlan kamat","pos":"Kamatemelés"};
 function setEV(k){EV=k;render()}
 function setSC(b){SCN=b;render()}
 function f2(v){return v==null?"–":(v>0?"+":"")+v.toFixed(2).replace(".",",")+"%"}
 function realBox(n){
 var h='<h3>Valós historikus reakciók, '+TN[TF]+'</h3>';
 if(!REAL)return h+'<p class="note">Még nincs betöltve valós adat. Futtasd a collect.py szkriptet, és töltsd be a page_data.json fájlt a naptár alatti „Valós adatok betöltése" panelen. Addig az alábbi táblázat minta adat.</p>';
-var ek=n.evs[Math.min(EV,n.evs.length-1)],st=REAL.stats[ek],key=["1h","1d","1w"][TF];
-if(!st)return h+'<p class="note">A betöltött fájlban nincs ilyen esemény: '+ek+'.</p>';
+var ek=n.evs[Math.min(EV,n.evs.length-1)],st=REAL.stats[ek],key=["1h","1d","1w"][TF],SL=ek=="FOMC"?SCLF:SCL;
+if(!st)return h+'<p class="note">Ehhez az eseményhez még nincs historikus statisztika az adatfájlban. Az adatfrissítés (Actions → Deploy → Run workflow) után jelenik meg.</p>';
 if(REAL.demo)h+='<p class="note" style="color:var(--dn)">Figyelem: ez szintetikus demo adat, nem valós piaci mozgás.</p>';
 h+='<div class="seg" role="group" aria-label="Mutató">'+n.evs.map(function(e,k){return '<button aria-pressed="'+(k==EV)+'" onclick="setEV('+k+')">'+EL[e]+'</button>'}).join("")+'</div> ';
-h+='<div class="seg" role="group" aria-label="Meglepetés">'+["neg","in_line","pos"].map(function(b){return '<button aria-pressed="'+(b==SCN)+'" onclick="setSC(\''+b+'\')">'+SCL[b]+(st[b]?' ('+st[b].n_events+')':'')+'</button>'}).join("")+'</div>';
+h+='<div class="seg" role="group" aria-label="Meglepetés">'+["neg","in_line","pos"].map(function(b){return '<button aria-pressed="'+(b==SCN)+'" onclick="setSC(\''+b+'\')">'+SL[b]+(st[b]?' ('+st[b].n_events+')':'')+'</button>'}).join("")+'</div>';
+if(ek=="FOMC")h+='<p class="note">A csoportot a döntés kamatváltozása adja (nem a várakozáshoz mért meglepetés). A reakció a döntés napjának zárásától mért napi mozgás.</p>';
 var sb=st[SCN];
 if(!sb)h+='<p class="note">Ebben a csoportban nincs esemény.</p>';
 else{h+='<div class="tw"><table><tr><th>Eszköz</th><th>Átlag</th><th>Medián</th><th>Emelkedés aránya</th><th>Szórás</th><th>Minta</th></tr>';
@@ -55,7 +56,7 @@ A.forEach(function(a){var x=sb.assets[a]&&sb.assets[a][key];h+=x?'<tr><td>'+a+'<
 h+='</table></div>'}
 var ev=(REAL.events[ek]||[]).slice(-8).reverse(),a4=A.slice(0,4);
 if(ev.length){h+='<h3>Legutóbbi események</h3><div class="tw"><table><tr><th>Dátum</th><th>Érték</th><th>Surprise</th><th>Csoport</th>'+a4.map(function(a){return '<th>'+a+'</th>'}).join("")+'</tr>';
-ev.forEach(function(e){h+='<tr><td>'+e.d+'</td><td>'+e.a.toFixed(2).replace(".",",")+'</td><td>'+(e.s>0?"+":"")+e.s.toFixed(2).replace(".",",")+'</td><td>'+SCL[e.b]+'</td>'+a4.map(function(a){var v=e.r[a]&&e.r[a][key];return '<td class="'+cls(v)+'">'+f2(v)+'</td>'}).join("")+'</tr>'});
+ev.forEach(function(e){h+='<tr><td>'+e.d+'</td><td>'+e.a.toFixed(2).replace(".",",")+'</td><td>'+(e.s>0?"+":"")+e.s.toFixed(2).replace(".",",")+'</td><td>'+SL[e.b]+'</td>'+a4.map(function(a){var v=e.r[a]&&e.r[a][key];return '<td class="'+cls(v)+'">'+f2(v)+'</td>'}).join("")+'</tr>'});
 h+='</table></div><p class="note">'+(ev.some(function(e){return e.ss.indexOf("naiv")==0})?'Figyelem: a surprise naiv becslés (az előző hónaphoz képest), nem a konszenzushoz mért különbség. ':'')+'Betöltve: '+REAL.generated+'.</p>'}
 return h}
 function loaderBox(){return '<details class="ld"'+(RMSG?' open':'')+'><summary>Valós adatok betöltése'+(REAL?' ✓':'')+'</summary><p class="note">Töltsd be a collect.py által készített page_data.json fájlt.</p><input type="file" accept=".json,application/json" onchange="loadFile(this)"><p class="note">'+(RMSG||(REAL?'Betöltve: '+REAL.generated+(REAL.demo?' (demo adat)':(AUTO?' (automatikus frissítés)':'')):'Nincs betöltve adat.'))+'</p>'+(REAL?'<button class="ch" onclick="clearReal()">Törlés</button>':'')+'</details>'}
@@ -65,9 +66,6 @@ function clearReal(){REAL=null;RMSG="";try{localStorage.removeItem("real")}catch
 function ky(f,m,d){return f+"-"+("0"+(m+1)).slice(-2)+"-"+("0"+d).slice(-2)}
 function cv(x){var p=x.d.split("-");return {id:x.id,d:Math.round((new Date(+p[0],+p[1]-1,+p[2])-T0)/864e5),rk:x.rk,t:x.t,time:x.time,title:x.title,ot:x.ot,tr:x.tr,sum:x.sum,src:x.src,conf:x.conf||"",imp:null,st:x.st||[],evs:x.evs,upd:x.upd,rx:x.rx,pv:x.pv,cal:x.cal}}
 function loadArch(ym){if(ARCH[ym])return;ARCH[ym]=1;fetch("data/archive/"+ym+".json",{cache:"no-store"}).then(function(r){return r.ok?r.json():null}).then(function(j){if(!j||!j.items)return;var have={};N.forEach(function(n){have[n.id]=1});j.items.filter(function(x){return !x.hid&&!have[x.id]}).forEach(function(x){N.push(cv(x))});if(CUR<0){var ids=byDay(DAY);CUR=ids.length?ids[0]:-1}render()}).catch(function(){})}
-function rxs(n){var r=n.rx&&n.rx.a;if(!r)return'';var l=[];A.forEach(function(a){var x=r[a];if(!x)return;var v=x.d1!=null?x.d1:x.now!=null?x.now:x.h1;if(v!=null)l.push([a,v])});
-l.sort(function(p,q){return Math.abs(q[1])-Math.abs(p[1])});l=l.slice(0,3);
-return l.length?'<span class="rxs">Mért mozgás: '+l.map(function(p){return p[0]+' <b class="'+cls(p[1])+'">'+f2(p[1])+'</b>'}).join(' · ')+'</span>':''}
 function rxRow(name,x){return '<tr><td>'+name+'</td>'+["h1","now","d1"].map(function(k){return '<td class="'+cls(x[k])+'">'+f2(x[k])+'</td>'}).join("")+'</tr>'}
 function rxBox(n){var r=n.rx;if(!r)return"";
 var h='<h3>Tényleges piaci reakció a hír megjelenése óta</h3><div class="tw"><table><tr><th>Eszköz</th><th>1 óra</th><th>Eddig</th><th>1 nap</th></tr>';
@@ -101,9 +99,9 @@ if(n.tr)h+='<p class="note">Automatikus gépi fordítás'+(n.ot?' (eredeti cím:
 return h}
 function plainDetail(n){
 var h=headHtml(n);
-h+=rxBox(n);h+=realChart(n);
+if(n.rk>=2){h+=rxBox(n);h+=realChart(n)}
 if(n.st&&n.st.length){h+='<h3>Érintett részvények</h3><div class="chips">'+n.st.map(function(s){return '<span class="ch" title="'+s[2]+'">'+s[0]+'</span>'}).join("")+'</div><p class="note">A lista a hírben említett cégek és az érintett ágazat alapján készült.</p>'}
-h+='<p class="note">Előzetes hatásbecslés ehhez a hírhez nincs'+(n.rx?', a mért mozgás fent látható':', a mért mozgás a hír megjelenése után jelenik meg')+'.</p>';
+h+='<p class="note">Előzetes hatásbecslés ehhez a hírhez nincs'+(n.rk>=2?(n.rx?', a mért mozgás fent látható':', a mért mozgás a hír megjelenése után jelenik meg'):'')+'.</p>';
 if(n.evs)h+='<div class="seg" role="group" aria-label="Időablak">'+TN.map(function(x,k){return '<button aria-pressed="'+(k==TF)+'" onclick="setTF('+k+')">'+x+'</button>'}).join("")+'</div>'+realBox(n);
 return h}
 function useNews(j){
@@ -164,7 +162,7 @@ function render(){
 viewBar();anRender();
 var ids=byDay(DAY),tp=ids.length?N[ids[0]]:null,h='<h2 class="dt">'+(rl(DAY)?rl(DAY)+' · ':'')+dt(DAY)+'</h2>';
 if(!NEWS)h+='<p class="note">Hírek betöltése…</p>';else if(!N.length)h+='<p class="note">Még nincs gyűjtött hír. Az első sikeres hírgyűjtés után jelennek meg.</p>';
-var it=function(i){var n=N[i],tp=i==ids[0];return '<button class="item'+(tp?' feat':'')+' k'+n.rk+'" aria-current="'+(CUR==i)+'" onclick="pick('+i+')"><span>'+(tp?'<strong class="top">Legfontosabb hír</strong> · ':'')+n.time+' '+rb(n.rk)+'</span><b>'+n.title+'</b>'+rxs(n)+'</button>'};
+var it=function(i){var n=N[i],tp=i==ids[0];return '<button class="item'+(tp?' feat':'')+' k'+n.rk+'" aria-current="'+(CUR==i)+'" onclick="pick('+i+')"><span>'+(tp?'<strong class="top">Legfontosabb hír</strong> · ':'')+n.time+' '+rb(n.rk)+'</span><b>'+n.title+'</b></button>'};
 var byT=function(a,b){return N[b].time>N[a].time?1:N[b].time<N[a].time?-1:0};
 var grp=function(key,list){if(!list.length)return '<p class="note">Nincs jelentős hír.</p>';
 var top=list.slice().sort(function(a,b){return N[b].rk-N[a].rk||byT(a,b)}).slice(0,4),
@@ -198,7 +196,7 @@ h+='</div><p class="note">Megbízhatóság: '+n.conf+'</p>'+chart("Eszköz becs�
 if(n.st.length){h+='<h3>Érintett részvények, '+TN[TF]+'</h3><div class="rows">';
 n.st.forEach(function(s,j){h+='<div class="r"><span class="n">'+s[0]+'</span>'+bar(sv[j],mx)+'<span class="v '+cls(sv[j])+'">'+pc(sv[j])+'</span></div><div class="note" style="margin:-4px 0 4px 74px">'+s[2]+'</div>'});
 h+='</div>'+chart("Részvény becsült árfolyama az esemény után",n.st.map(function(s){return s[0]}),SS,"setSS",sv[SS],SS*3+CUR+1)}
-h+=rxBox(n);h+=realChart(n);
+if(n.rk>=2){h+=rxBox(n);h+=realChart(n)}
 if(n.evs){h+=realBox(n);if(REAL){el.innerHTML=h;return}}
 if(!n.hd){el.innerHTML=h;return}
 h+='<h3>Múltbeli hasonló események, '+TN[TF]+'</h3><div class="tw"><table><tr><th>Időpont</th>'+n.hd.map(function(x){return '<th>'+x+'</th>'}).join("")+'</tr>';
