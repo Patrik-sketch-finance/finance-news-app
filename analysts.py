@@ -12,7 +12,7 @@ Mit csinál:
 Korlátok: a kinyerés szabályalapú, a hírcímekre és kivonatokra támaszkodik, ezért téves lehet. Mindig a forráslinken ellenőrizd.
 Használat:  python analysts.py --out data/analysts.json
 """
-import argparse, html, json, re, sys, time
+import argparse, hashlib, html, json, re, sys, time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import quote
@@ -38,6 +38,59 @@ CRUDE = re.compile(r"\bcrude\b", re.I)
 HORIZON = [re.compile(r"(?:year[- ]end|end of|end-|by|in|for)\s+(?:the\s+)?(20\d\d)", re.I),
            re.compile(r"(20\d\d)\s+(?:year[- ]end\s+)?(?:target|forecast|outlook|high)", re.I),
            re.compile(r"year[- ]end\s+(20\d\d)", re.I)]
+
+
+DEFAULT_WATCHLIST = [  # beépített lista: a fájlra (analysts_watchlist.json) nincs szükség, az csak kiegészítésre vagy kikapcsolásra való
+    {"id": "goldman", "name": "Goldman Sachs", "org": "Goldman Sachs", "aliases": ["Goldman Sachs", "Goldman"]},
+    {"id": "morgan-stanley", "name": "Morgan Stanley (Mike Wilson)", "org": "Morgan Stanley", "aliases": ["Morgan Stanley", "Mike Wilson"]},
+    {"id": "jpmorgan", "name": "JPMorgan", "org": "JPMorgan", "aliases": ["JPMorgan", "J.P. Morgan"]},
+    {"id": "bofa", "name": "Bank of America", "org": "Bank of America", "aliases": ["Bank of America", "BofA"]},
+    {"id": "citi", "name": "Citi", "org": "Citigroup", "aliases": ["Citigroup", "Citi"]},
+    {"id": "deutsche", "name": "Deutsche Bank", "org": "Deutsche Bank", "aliases": ["Deutsche Bank"]},
+    {"id": "ubs", "name": "UBS", "org": "UBS", "aliases": ["UBS"]},
+    {"id": "wells", "name": "Wells Fargo", "org": "Wells Fargo", "aliases": ["Wells Fargo"]},
+    {"id": "barclays", "name": "Barclays", "org": "Barclays", "aliases": ["Barclays"]},
+    {"id": "hsbc", "name": "HSBC", "org": "HSBC", "aliases": ["HSBC"]},
+    {"id": "evercore", "name": "Evercore ISI", "org": "Evercore ISI", "aliases": ["Evercore ISI", "Evercore"]},
+    {"id": "bernstein", "name": "Bernstein", "org": "Bernstein", "aliases": ["Bernstein"]},
+    {"id": "stanchart", "name": "Standard Chartered", "org": "Standard Chartered", "aliases": ["Standard Chartered"]},
+    {"id": "fundstrat", "name": "Tom Lee (Fundstrat)", "org": "Fundstrat", "aliases": ["Tom Lee", "Fundstrat"]},
+    {"id": "yardeni", "name": "Ed Yardeni", "org": "Yardeni Research", "aliases": ["Yardeni"]},
+    {"id": "ark", "name": "Cathie Wood (ARK Invest)", "org": "ARK Invest", "aliases": ["Cathie Wood", "ARK Invest"]},
+    {"id": "wedbush", "name": "Dan Ives (Wedbush)", "org": "Wedbush", "aliases": ["Dan Ives", "Wedbush"]},
+    {"id": "gundlach", "name": "Jeffrey Gundlach (DoubleLine)", "org": "DoubleLine", "aliases": ["Gundlach", "DoubleLine"]},
+    {"id": "blackrock", "name": "BlackRock", "org": "BlackRock", "aliases": ["BlackRock", "Rick Rieder"]},
+    {"id": "vanguard", "name": "Vanguard", "org": "Vanguard", "aliases": ["Vanguard"]},
+    {"id": "statestreet", "name": "State Street", "org": "State Street", "aliases": ["State Street"]},
+    {"id": "fidelity", "name": "Fidelity", "org": "Fidelity", "aliases": ["Fidelity"]},
+    {"id": "invesco", "name": "Invesco", "org": "Invesco", "aliases": ["Invesco"]},
+    {"id": "troweprice", "name": "T. Rowe Price", "org": "T. Rowe Price", "aliases": ["T. Rowe Price"]},
+    {"id": "pimco", "name": "PIMCO", "org": "PIMCO", "aliases": ["PIMCO"]},
+    {"id": "schwab", "name": "Charles Schwab", "org": "Charles Schwab", "aliases": ["Charles Schwab", "Schwab"]},
+    {"id": "franklin", "name": "Franklin Templeton", "org": "Franklin Templeton", "aliases": ["Franklin Templeton"]},
+    {"id": "amundi", "name": "Amundi", "org": "Amundi", "aliases": ["Amundi"]},
+    {"id": "capital", "name": "Capital Group", "org": "Capital Group", "aliases": ["Capital Group"]},
+    {"id": "wellington", "name": "Wellington", "org": "Wellington Management", "aliases": ["Wellington Management", "Wellington"]},
+    {"id": "bridgewater", "name": "Bridgewater (Ray Dalio)", "org": "Bridgewater", "aliases": ["Bridgewater", "Ray Dalio"]},
+    {"id": "apollo", "name": "Apollo (Torsten Slok)", "org": "Apollo", "aliases": ["Torsten Slok", "Apollo Global"]},
+]
+
+
+def load_watchlist(path):
+    """A beépített lista + a fájlban megadott kiegészítések (azonos id-jű elemzőt felülír), a fájl "disable" listájával kikapcsolhatók."""
+    custom = {}
+    p = Path(path)
+    if p.exists():
+        try:
+            custom = json.loads(p.read_text(encoding="utf-8"))
+        except Exception as e:
+            print("Figyelem: az analysts_watchlist.json hibás, csak a beépített listát használom:", e)
+    merged = {a["id"]: dict(a) for a in DEFAULT_WATCHLIST}
+    for a in custom.get("analysts", []):
+        merged[a["id"]] = a
+    for i in custom.get("disable", []):
+        merged.pop(i, None)
+    return {"analysts": list(merged.values())}
 
 
 def esc(t):
@@ -147,6 +200,10 @@ def stance_of(sent):
     return None
 
 
+OUTLOOK = re.compile(r"\b(outlook|forecasts?|predicts?|expects?|sees|says|warns|bullish|bearish|overweight|underweight|targets?|raises|cuts|lifts|upgrades?|downgrades?|year[- ]ahead|top picks?|recommends?|favou?rs?)\b", re.I)
+MARKETW = re.compile(r"\b(stocks?|equit\w+|markets?|S&P|Nasdaq|Treasur\w+|bonds?|yields?|gold|bitcoin|crypto\w*|oil|dollar|economy|inflation|rates?|Fed|recession|AI|investors?|portfolio\w*|etfs?)\b", re.I)
+
+
 def google_url(aliases):
     q = "(" + " OR ".join(f'"{a}"' for a in aliases) + ') (S&P 500 OR Nasdaq OR gold OR bitcoin OR oil OR "price target" OR forecast OR overweight OR underweight OR bullish OR bearish) when:14d'
     return "https://news.google.com/rss/search?q=" + quote(q) + "&hl=en-US&gl=US&ceid=US:en"
@@ -175,9 +232,13 @@ def fetch_statements(analyst, url_fn=google_url, now=None):
         if m:
             pub, title = m.group(1).strip(), title[:m.start()].strip()
         text = title + ". " + clean(e.get("summary") or e.get("description"))
-        for s in extract(text, analyst["aliases"]):
+        found = extract(text, analyst["aliases"])
+        for s in found:
             s.update({"dt": dt, "d": dt.astimezone(LOCAL).strftime("%Y-%m-%d"), "title": esc(title), "url": link, "src": esc(pub)})
             res.append(s)
+        if not found and any(re.search(r"\b" + re.escape(x) + r"\b", title, re.I) for x in analyst["aliases"]) and OUTLOOK.search(title) and MARKETW.search(title):
+            res.append({"kind": "note", "asset": "", "horizon": hashlib.sha1(link.encode()).hexdigest()[:8], "value": 0, "prev": None,
+                        "dt": dt, "d": dt.astimezone(LOCAL).strftime("%Y-%m-%d"), "title": esc(title), "url": link, "src": esc(pub)})
     return res
 
 
@@ -190,6 +251,12 @@ def apply_statements(views, stmts, min_change=0.003):
         kind = s.get("kind", "target")
         k = f"{kind}|{s['asset']}|{s['horizon']}"
         v = idx.get(k)
+        if kind == "note":  # szám nélküli nyilatkozat: cikkenként egy, változáskövetés nélkül
+            if v is None:
+                v = {"kind": "note", "asset": "", "horizon": s["horizon"], "value": 0, "prev": None, "changed": None, "history": [],
+                     "hu": None, "d": s["d"], "title": s["title"], "url": s["url"], "src": s["src"]}
+                views.append(v); idx[k] = v
+            continue
         base = {"d": s["d"], "title": s["title"], "url": s["url"], "src": s["src"]}
         if v is None:
             v = {"kind": kind, "asset": s["asset"], "horizon": s["horizon"], "value": s["value"], "prev": s["prev"],
@@ -277,7 +344,9 @@ def run(watch, now, url_fn=google_url, old=None, translate=True):
         prev = old.get(a["id"], {})
         views = tidy(apply_statements(list(prev.get("views", [])), fetch_statements(a, url_fn, now)))
         views = [v for v in views if v["d"] >= cutoff]
-        out.append({"id": a["id"], "name": a["name"], "org": a["org"], "views": sorted(views, key=lambda v: (v["kind"], v["asset"], v["horizon"]))})
+        notes = sorted([v for v in views if v.get("kind") == "note"], key=lambda v: v["d"], reverse=True)[:6]  # elemzőnként a 6 legfrissebb nyilatkozat
+        views = [v for v in views if v.get("kind") != "note"] + notes
+        out.append({"id": a["id"], "name": a["name"], "org": a["org"], "q": a["aliases"][0], "views": sorted(views, key=lambda v: (v["kind"], v["asset"], v["horizon"]))})
     dedupe_across(out, watch)
     if translate:
         try:
@@ -297,7 +366,7 @@ def main():
     ap.add_argument("--watchlist", default=str(Path(__file__).with_name("analysts_watchlist.json")))
     a = ap.parse_args()
     out = Path(a.out); out.parent.mkdir(parents=True, exist_ok=True)
-    watch = json.loads(Path(a.watchlist).read_text(encoding="utf-8"))
+    watch = load_watchlist(a.watchlist)
     old = json.loads(out.read_text(encoding="utf-8")) if out.exists() else None
     res = run(watch, datetime.now(timezone.utc), old=old, translate=not a.no_translate)
     out.write_text(json.dumps(res, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
