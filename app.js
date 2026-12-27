@@ -110,7 +110,7 @@ NEWS=true;DONE={};LA=-1;
 try{document.querySelector(".demo").textContent="Hírek: automatikus RSS-gyűjtés (frissítve: "+j.generated+"), kulcsszavas besorolással. A historikus adat valós, a referenciaárak az utolsó zárások."}catch(e){}
 goDay(DAY)}
 var VIEW="news",AN=null,ANA="SP500",ANL={"SP500":"S&P 500","Nasdaq":"Nasdaq","Arany":"Arany","WTI":"WTI olaj","Brent":"Brent olaj","BTC":"Bitcoin","DXY":"DXY","Kötvény":"Amerikai állampapírok"};
-function setView(v){VIEW=v;try{$("main").className=v=="an"?"an":""}catch(e){}render()}
+function setView(v){VIEW=v;try{$("main").className=v=="news"?"":v}catch(e){}render()}
 function setAN(a){ANA=a;render()}
 function dd(s){return new Date(+s.slice(0,4),+s.slice(5,7)-1,+s.slice(8,10))}
 function dago(s){return Math.round((T0-dd(s))/864e5)}
@@ -127,7 +127,7 @@ return o.filter(function(x){var k=kd(x);if(k=="note")return true;
 if(k=="stance")return !o.some(function(y){return y!==x&&y.a.id===x.a.id&&kd(y)=="stance"&&y.v.asset==x.v.asset&&(y.v.d>x.v.d||(y.v.d==x.v.d&&o.indexOf(y)<o.indexOf(x)))});
 if(x.v.horizon)return true;return !o.some(function(y){return y!==x&&y.a.id===x.a.id&&tgt(y)&&y.v.asset==x.v.asset&&y.v.horizon&&Math.abs(y.v.value-x.v.value)/x.v.value<=.005})})}
 function viewBar(){var ch=anAll().filter(function(x){return x.v.prev!=null&&x.v.changed&&dago(x.v.changed)<=14}).length;
-$("views").innerHTML='<button aria-pressed="'+(VIEW=="news")+'" onclick="setView(\'news\')">Hírek</button><button aria-pressed="'+(VIEW=="an")+'" onclick="setView(\'an\')">Elemzői várakozások'+(ch?'<span class="nb">'+ch+'</span>':'')+'</button>'}
+$("views").innerHTML='<button aria-pressed="'+(VIEW=="news")+'" onclick="setView(\'news\')">Hírek</button><button aria-pressed="'+(VIEW=="an")+'" onclick="setView(\'an\')">Elemzői várakozások'+(ch?'<span class="nb">'+ch+'</span>':'')+'</button><button aria-pressed="'+(VIEW=="st")+'" onclick="setView(\'st\')">Állapot'+(stBad()?'<span class="nb bad">'+stBad()+'</span>':'')+'</button>'}
 function chgText(x){var v=x.v,up=v.value>v.prev;if(!tgt(x))return stl(v.plab)+' → <b class="'+(up?'an-up':'an-dn')+'">'+stl(v.lab)+'</b>';
 return fv(v.asset,v.prev)+' → <b class="'+(up?'an-up':'an-dn')+'">'+fv(v.asset,v.value)+'</b> ('+(up?'+':'')+(100*(v.value/v.prev-1)).toFixed(1).replace(".",",")+'%)'}
 function srcCell(v){return '<a href="'+v.url+'" target="_blank" rel="noopener noreferrer" title="'+qa('Eredeti cím: '+v.title)+'">'+(v.src||'forrás')+' ↗</a>'}
@@ -161,13 +161,29 @@ return '<tr><td>'+x.a.name+'<small>'+vt(v)+'</small></td><td>'+ANL[v.asset]+'</t
 var nt=all.filter(function(x){return kd(x)=="note"});
 if(nt.length){h+='<h3>Nyilatkozatok a piaci kilátásokról (szám nélkül)</h3>'+dtab("nt",["Elemző","Nyilatkozat","Dátum","Forrás"],nt,function(x){var v=x.v;return '<tr><td>'+x.a.name+'</td><td style="text-align:left">'+vt(v)+'</td><td>'+dshort(v.d)+'</td><td>'+srcCell(v)+'</td></tr>'})}
 el.innerHTML=h}
+var STA=null,JOBS=[["news","Hírgyűjtés","óránként",3],["analysts","Elemzői várakozások","háromóránként",8],["calendar","Gazdasági naptár","hétköznap este",80],["history","Historikus statisztika és árak","hétköznap este",80]];
+function he(t){return String(t).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;")}
+function ageH(t){return (Date.now()-new Date(t).getTime())/36e5}
+function ago(t){var h=ageH(t);return h<1?Math.max(1,Math.round(h*60))+" perce":h<48?Math.round(h)+" órája":Math.round(h/24)+" napja"}
+function stState(j,limit){if(!j)return["none","Még nem futott"];if(!j.ok)return["err","Hiba"];if(ageH(j.run)>limit)return["err","Elavult"];if(j.warn&&j.warn.length)return["warn","Figyelmeztetés"];return["ok","Rendben"]}
+function stBad(){if(!STA)return 0;return JOBS.filter(function(d){return stState(STA.jobs[d[0]],d[3])[0]=="err"}).length}
+function stRender(){var el=$("st");if(VIEW!="st"){el.innerHTML="";return}
+var h='<h2 class="dt">Rendszerállapot</h2>';
+if(!STA){el.innerHTML=h+'<p class="note">Még nincs állapotadat. Az első futás után jelenik meg (Actions → Deploy → Run workflow).</p>';return}
+h+=JOBS.map(function(d){var j=STA.jobs[d[0]],s=stState(j,d[3]);
+var c='<div class="job"><h3>'+d[1]+' <span class="pill '+s[0]+'">'+s[1]+'</span></h3><p class="note">Ütemezés: '+d[2]+(j?'. Utolsó futás: '+ago(j.run)+' ('+j.sec+' mp).'+(j.ok?'':' Utolsó sikeres: '+(j.last_ok?ago(j.last_ok):'még nem volt')+'.'):'.')+'</p>';
+if(j){if(j.metrics&&j.metrics.length)c+='<ul>'+j.metrics.map(function(m){return '<li>'+he(m[0])+': <b>'+he(m[1])+'</b></li>'}).join("")+'</ul>';
+if(j.warn&&j.warn.length)c+='<ul class="warns">'+j.warn.map(function(w){return '<li>'+he(w)+'</li>'}).join("")+'</ul>';
+if(j.info&&j.info.length)c+='<details class="more"><summary>Napló utolsó sorai</summary><p class="note">'+j.info.map(he).join('<br>')+'</p></details>'}
+return c+'</div>'}).join("");
+el.innerHTML=h}
 function sm(x){var a=x.split("§");if(a.length<3)return '<p>'+x+'</p>';return ["Mi történt","Miért fontos a piacnak","Mire figyelj"].map(function(l,i){return '<p><b>'+l+':</b> '+a[i]+'</p>'}).join("")}
 function pick(i){CUR=i;DAY=N[i].d;render()}
 function setTF(k){TF=k;render()}
 function setAS(k){AS=k;render()}
 function setSS(k){SS=k;render()}
 function render(){
-viewBar();anRender();
+viewBar();anRender();stRender();
 var ids=byDay(DAY),tp=ids.length?N[ids[0]]:null,h='<h2 class="dt">'+(rl(DAY)?rl(DAY)+' · ':'')+dt(DAY)+'</h2>';
 if(!NEWS)h+='<p class="note">Hírek betöltése…</p>';else if(!N.length)h+='<p class="note">Még nincs gyűjtött hír. Az első sikeres hírgyűjtés után jelennek meg.</p>';
 var it=function(i){var n=N[i],tp=i==ids[0];return '<button class="item'+(tp?' feat':'')+' k'+n.rk+'" aria-current="'+(CUR==i)+'" onclick="pick('+i+')"><span>'+(tp?'<strong class="top">Legfontosabb hír</strong> · ':'')+n.time+' '+rb(n.rk)+'</span><b>'+n.title+'</b></button>'};
@@ -217,3 +233,4 @@ fetch("data/page_data.json",{cache:"no-store"}).then(function(r){return r.ok?r.j
 fetch("data/days.json",{cache:"no-store"}).then(function(r){return r.ok?r.json():null}).then(function(j){if(j){DAYS=j;render()}}).catch(function(){});
 fetch("data/news.json",{cache:"no-store"}).then(function(r){return r.ok?r.json():null}).then(function(j){if(j&&j.items)useNews(j);else{NEWS=true;render()}}).catch(function(){NEWS=true;render()});
 fetch("data/analysts.json",{cache:"no-store"}).then(function(r){return r.ok?r.json():null}).then(function(j){if(j&&j.analysts){AN=j;render()}}).catch(function(){});
+fetch("data/status.json",{cache:"no-store"}).then(function(r){return r.ok?r.json():null}).then(function(j){if(j&&j.jobs){STA=j;render()}}).catch(function(){});

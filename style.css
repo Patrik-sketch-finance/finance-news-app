@@ -82,3 +82,15 @@ td small{display:block;color:var(--mu);font-size:12px;max-width:340px;white-spac
 .more summary{cursor:pointer;font-size:14px;color:var(--ac);font-weight:500;margin:4px 0 8px}
 .more[open]>summary{margin-bottom:8px}
 .cnt{color:var(--mu);font-weight:400;font-size:13px}
+#st{display:none}
+main.st{grid-template-columns:1fr}
+main.st .side,main.st #detail{display:none}
+main.st #st{display:block}
+.job{border-top:1px solid var(--ln);padding:4px 0 12px}
+.job h3{margin:12px 0 4px}
+.job ul{margin:6px 0;padding-left:18px;overflow-wrap:anywhere}
+.warns li{color:var(--ink)}
+.pill{display:inline-block;font-size:12px;font-weight:600;padding:1px 9px;border-radius:10px;border:1px solid var(--ln);margin-left:6px}
+.pill.ok{color:var(--up);border-color:var(--up)}
+.pill.warn{background:var(--r2);color:var(--r2t);border-color:var(--r2)}
+.pill.err,.nb.bad{background:var(--r3);color:var(--r3t);border-color:var(--r3)}

@@ -28,6 +28,13 @@ Az oldal egy ingyenes GitHub Pages weboldalként fut, az adatot (CPI/NFP histori
 - Mindkettő kézzel is indítható: Actions → Deploy → Run workflow (ez egyszerre mindkettőt lefuttatja).
 - **Oldal (kód, kinézet):** ha módosítottunk valamit, a módosult fájlt töltsd fel: **Add file → Upload files**, húzd be a fájlt (azonos névvel felülírja), **Commit changes**. Az oldal kb. egy percen belül frissül.
 
+## Rendszerállapot
+Az oldal tetején az „Állapot" fül mutatja a négy adatgyűjtőt (hírek, elemzők, naptár, historikus adat): mikor futottak utoljára, sikerült-e, mit találtak, és milyen figyelmeztetést adtak. A fülön piros szám jelzi, ha valamelyik hibás vagy elavult.
+- **Rendben / Figyelmeztetés / Hiba / Elavult / Még nem futott.** Elavult, ha a szokásosnál jóval régebben futott (hírek 3 óra, elemzők 8 óra, naptár és historikus adat 80 óra, hogy a hétvége ne jelezzen tévesen).
+- A `status.py` futtatja a gyűjtőket, és a `data/status.json` fájlba írja az eredményt. Ha egy gyűjtő elhasal, a többi és a közzététel lefut, a GitHub-futás pedig a végén pirosra vált.
+- A fájl nyilvános, ezért a szkript a kulcsokat kitakarja.
+- Ha már a csomagok telepítése sem sikerül, az állapot nem frissül, ezt az „Elavult" jelzés mutatja.
+
 ## Hibaelhárítás
 - **Piros futás:** kattints rá, nyisd meg a piros lépést, és másold ide a hibaüzenetet. A kulcsot a GitHub elrejti a naplóban.
 - **„Pages is not enabled"-jellegű hiba:** az 5. lépés (Source: GitHub Actions) kimaradt.
