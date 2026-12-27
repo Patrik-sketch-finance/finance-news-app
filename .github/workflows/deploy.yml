@@ -51,21 +51,21 @@ jobs:
         if: github.event_name == 'workflow_dispatch' || github.event.schedule == '30 21 * * 1-5'
         env:
           FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
-        run: python collect.py --start 2015-01-01 --out build
+        run: python status.py history -- python collect.py --start 2015-01-01 --out build
 
       - name: Gazdasági naptár (közelgő események)
         if: github.event_name == 'workflow_dispatch' || github.event.schedule == '30 21 * * 1-5'
         env:
           FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
-        run: python econ_calendar.py --out data/calendar.json
+        run: python status.py calendar -- python econ_calendar.py --out data/calendar.json
 
       - name: Hírek gyűjtése (ingyenes RSS)
         if: github.event_name == 'workflow_dispatch' || github.event.schedule == '15 * * * *'
-        run: python news.py --out data/news.json
+        run: python status.py news -- python news.py --out data/news.json
 
       - name: Elemzői várakozások gyűjtése
         if: github.event_name == 'workflow_dispatch' || github.event.schedule == '45 */3 * * *'
-        run: python analysts.py --out data/analysts.json
+        run: python status.py analysts -- python analysts.py --out data/analysts.json
 
       - name: Adatfájlok mentése a tárolóba
         if: github.event_name != 'push'
@@ -118,3 +118,8 @@ jobs:
         id: deployment_retry_2
         if: steps.deployment_retry_1.outcome == 'failure'
         uses: actions/deploy-pages@v4
+
+      # ha valamelyik gyűjtő elhasalt, a futás pirosra vált (az oldal ettől még frissült)
+      - name: Gyűjtők ellenőrzése
+        if: github.event_name != 'push'
+        run: python status.py check
