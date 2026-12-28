@@ -40,7 +40,6 @@ FEEDS = [
     ("CNBC – Technology", "https://www.cnbc.com/id/19854910/device/rss/rss.html", None, 1),
     ("MarketWatch – Top stories", "https://feeds.content.dowjones.io/public/rss/mw_topstories", None, 1),
     ("MarketWatch – MarketPulse", "https://feeds.content.dowjones.io/public/rss/mw_marketpulse", None, 1),
-    ("Yahoo Finance", "https://finance.yahoo.com/news/rssindex", None, 1),
     ("BBC – Business", "http://feeds.bbci.co.uk/news/business/rss.xml", None, 1),
     ("BBC – World", "http://feeds.bbci.co.uk/news/world/rss.xml", None, 1),
     ("Al Jazeera", "https://www.aljazeera.com/xml/rss/all.xml", None, 1),
