@@ -113,6 +113,22 @@ def parse_amount(s):
     return scale(m.group(2), m.group(3)) if m else None
 
 
+LEVEL = re.compile(r"\b(?:(?:clos(?:e|es|ed|ing)|ended|ends|finish(?:es|ed)?|settle[sd]?|trad(?:es|ed|ing)|stands?|stood|hovers?|currently|now)"
+                   r"(?:\s+[\w’'-]+){0,4}?\s+(?:at|near|around|above|below)|(?:rose|fell|climbed|dropped|jumped|slid|gained)(?:\s+[\w’'-]+){0,3}?\s+to|"
+                   r"(?:from\s+(?:the\s+)?current(?:\s+level(?:\s+of)?)?|current level of))\s*\$?\s*$", re.I)
+FORWARD = re.compile(r"\b(?:to|will|would|could|may|might|should|sees?|expects?|forecasts?|predicts?|projects?)\b[^.:;]{0,30}$", re.I)
+
+
+def is_level(sent, pos):
+    """Igaz, ha a szám egy elért árfolyam (pl. „closed at 7,431"), nem várakozás. A „could close at …" alak várakozás marad."""
+    before = sent[:pos]
+    m = LEVEL.search(before[-70:])
+    if not m:
+        return False
+    start = len(before) - len(before[-70:]) + m.start()
+    return not FORWARD.search(before[:start])
+
+
 def numbers(sent, lo, hi):
     """A mondat számai az adott eszköz hihető tartományában (évszámokat nem fogad el)."""
     out = []
@@ -121,6 +137,8 @@ def numbers(sent, lo, hi):
         v = scale(raw, m.group(3))
         if 1990 <= v <= 2100 and not m.group(1) and "," not in raw and not m.group(3):
             continue  # évszám
+        if is_level(sent, m.start(2)):
+            continue  # elért árfolyam, nem célár
         if lo <= v <= hi:
             out.append((m.start(), v))
     return out
@@ -279,6 +297,30 @@ def apply_statements(views, stmts, min_change=0.003):
     return views
 
 
+def fix_levels(views):
+    """A korábban tévesen célárnak mentett záróárak helyreállítása a tárolt eredeti cím alapján."""
+    out = []
+    for v in views:
+        if v.get("kind", "target") != "target" or v["asset"] not in ASSETS:
+            out.append(v)
+            continue
+        title = html.unescape(v.get("title", ""))
+        _, lo, hi = ASSETS[v["asset"]]
+        hits = [m for m in NUM.finditer(title) if abs(scale(m.group(2), m.group(3)) - v["value"]) < 0.01]
+        if not hits or not all(is_level(title, m.start(2)) for m in hits):
+            out.append(v)
+            continue
+        right = numbers(title, lo, hi)
+        good = right[0][1] if right else v.get("prev")
+        if good is None:
+            continue  # nincs mire javítani: a sor törlődik
+        bad = v["value"]
+        v.update({"value": good, "prev": None, "changed": None,
+                  "history": [h for h in v.get("history", []) if h["v"] != bad] or [{"d": v["d"], "v": good}]})
+        out.append(v)
+    return out
+
+
 def tidy(views):
     """Ismétlődések egyesítése: az időtáv nélküli célár elhagyható, ha ugyanaz az elemző ugyanarra az eszközre ugyanazt az értéket
     (±0,5%) időtávval is megadta. A frissebb forrást átveszi."""
@@ -342,7 +384,7 @@ def run(watch, now, url_fn=google_url, old=None, translate=True):
     cutoff = (now.astimezone(LOCAL) - timedelta(days=400)).strftime("%Y-%m-%d")
     for a in watch["analysts"]:
         prev = old.get(a["id"], {})
-        views = tidy(apply_statements(list(prev.get("views", [])), fetch_statements(a, url_fn, now)))
+        views = tidy(apply_statements(fix_levels(list(prev.get("views", []))), fetch_statements(a, url_fn, now)))
         views = [v for v in views if v["d"] >= cutoff]
         notes = sorted([v for v in views if v.get("kind") == "note"], key=lambda v: v["d"], reverse=True)[:6]  # elemzőnként a 6 legfrissebb nyilatkozat
         views = [v for v in views if v.get("kind") != "note"] + notes
